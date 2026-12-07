@@ -29,7 +29,7 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 - App entry PIN (also after settings, share and rehearsal trips), changing the PIN, owner pause, health card.
 - PIN screen coming back after Home: the user reported the test passed, but logcat showed no relaunch.
 - Alarm sound, and sound after reboot and reopening the app.
-- Emergency call from the PIN screen; the 30 s pause after five wrong PINs.
+- Emergency call from the PIN screen (15 s once); the growing pause after wrong PINs, also across a reboot.
 
 ## Working with the phone
 

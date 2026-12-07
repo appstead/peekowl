@@ -1,6 +1,8 @@
 package app.peekowl.data
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings as SystemSettings
 import android.util.Base64
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +17,7 @@ enum class Mode { SILENT, SIGNAL, PHOTO }
 
 class Settings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val resolver = context.applicationContext.contentResolver
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
@@ -93,19 +96,37 @@ class Settings(context: Context) {
 
     /** Stored, so restarting the app or the phone does not reset them. */
     private var attempts: PinAttempts
-        get() = PinAttempts(prefs.getInt("pin_failures", 0), prefs.getLong("pin_paused_until", 0))
+        get() = PinAttempts(
+            failures = prefs.getInt("pin_failures", 0),
+            series = prefs.getInt("pin_series", 0),
+            pausedUntil = prefs.getLong("pin_paused_until_boot_clock", 0),
+            boot = prefs.getInt("pin_boot", 0),
+        )
         set(value) = prefs.edit {
             putInt("pin_failures", value.failures)
-            putLong("pin_paused_until", value.pausedUntil)
+            putInt("pin_series", value.series)
+            putLong("pin_paused_until_boot_clock", value.pausedUntil)
+            putInt("pin_boot", value.boot)
+            remove("pin_paused_until") // the wall-clock pause of 0.1.0, which a changed clock could end
         }
 
+    /** Attempts on this boot's clock; saved once moved to it, so the repeated pause does not slide. */
+    private fun currentAttempts(now: Long): PinAttempts {
+        val stored = attempts
+        val boot = SystemSettings.Global.getInt(resolver, SystemSettings.Global.BOOT_COUNT, 0)
+        return stored.onBoot(boot, now).also { if (it != stored) attempts = it }
+    }
+
     /** How long PIN entry stays blocked after too many wrong attempts; 0 when it is open. */
-    fun pinPauseLeft(): Long = attempts.pauseLeft(System.currentTimeMillis())
+    fun pinPauseLeft(): Long {
+        val now = SystemClock.elapsedRealtime()
+        return currentAttempts(now).pauseLeft(now)
+    }
 
     /** The attempt is counted inside the block, so cancelling the caller cannot skip it. */
     suspend fun checkPin(pin: String): Boolean = withContext(Dispatchers.Default) {
-        val now = System.currentTimeMillis()
-        val current = attempts
+        val now = SystemClock.elapsedRealtime()
+        val current = currentAttempts(now)
         if (current.pauseLeft(now) > 0) return@withContext false
         val correct = matches(pin)
         attempts = current.after(correct, now)

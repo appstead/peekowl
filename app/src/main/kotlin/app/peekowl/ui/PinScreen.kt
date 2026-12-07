@@ -173,6 +173,7 @@ fun EnterPinScreen(
             },
         ),
         hint = when {
+            pauseLeft > 60_000 -> stringResource(R.string.pin_paused_hint_minutes, (pauseLeft + 59_999) / 60_000)
             paused -> stringResource(R.string.pin_paused_hint, (pauseLeft + 999) / 1000)
             wrong -> stringResource(R.string.pin_wrong_hint)
             else -> hint

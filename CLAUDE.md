@@ -54,7 +54,8 @@ docs/               design.md, android.md
 - **With a PIN set, the app opens only with it**, and every phone unlock closes it again. `ui/AppLock.kt`.
 - **A fingerprint never replaces the PIN for deleting photos or changing the PIN**: any enrolled finger
   passes. It is off by default. `ui/Fingerprint.kt`.
-- **Five wrong PINs pause entry for 30 s**, across app and phone restarts. `data/Settings.kt`.
+- **Five wrong PINs pause entry**: 30 s, then longer with every further five, up to an hour, until the right
+  PIN. Across app and phone restarts, on a clock the user cannot set. `data/PinAttempts.kt`.
 - **The PIN screen waits for the end of a call and keeps "Emergency call".** A silently ringing call is
   seen only with the optional phone permission. "Emergency call" keeps the screen away for 15 s once
   until the right PIN; after that it points to the system lock screen. `monitor/PhotoGuard.kt`.

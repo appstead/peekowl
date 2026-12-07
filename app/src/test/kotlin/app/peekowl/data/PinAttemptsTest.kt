@@ -39,16 +39,48 @@ class PinAttemptsTest {
     }
 
     @Test
-    fun `moving the clock back does not stretch the pause`() {
-        val state = wrong(5)
+    fun `the second run of five wrong PINs pauses for a minute`() {
+        val state = wrong(10)
 
-        assertEquals(30_000L, state.pauseLeft(now - 3_600_000))
+        assertEquals(60_000L, state.pauseLeft(now))
     }
 
     @Test
-    fun `the right PIN forgets earlier wrong attempts`() {
-        val state = wrong(4).after(correct = true, now = now)
+    fun `the pause stops growing at an hour`() {
+        val state = wrong(50)
+
+        assertEquals(3_600_000L, state.pauseLeft(now))
+    }
+
+    @Test
+    fun `the right PIN forgets earlier wrong attempts and pauses`() {
+        val state = wrong(9).after(correct = true, now = now)
 
         assertEquals(PinAttempts(), state)
+    }
+
+    @Test
+    fun `a phone restart repeats the pause on the new boot clock`() {
+        val beforeRestart = wrong(5).copy(boot = 1)
+
+        val afterRestart = beforeRestart.onBoot(boot = 2, now = 5_000)
+
+        assertEquals(30_000L, afterRestart.pauseLeft(5_000))
+    }
+
+    @Test
+    fun `a restart without a pause only notes the new boot`() {
+        val beforeRestart = wrong(3).copy(boot = 1)
+
+        val afterRestart = beforeRestart.onBoot(boot = 2, now = 5_000)
+
+        assertEquals(beforeRestart.copy(boot = 2), afterRestart)
+    }
+
+    @Test
+    fun `the same boot keeps the pause where it was`() {
+        val state = wrong(5).copy(boot = 1)
+
+        assertEquals(state, state.onBoot(boot = 1, now = now + 10_000))
     }
 }
