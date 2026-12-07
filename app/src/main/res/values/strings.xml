@@ -127,4 +127,6 @@
     <string name="perm_phone">Phone calls</string>
     <string name="perm_phone_hint">So the PIN screen does not cover a call</string>
     <string name="problem_calls">Silent calls are not seen</string>
+    <string name="channel_alerts">Protection problems</string>
+    <string name="alert_photo_broken">Photo mode is not fully working: the photo or the PIN screen is missing. Tap to see why.</string>
 </resources>

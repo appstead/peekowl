@@ -66,12 +66,14 @@ class MonitorService : Service() {
         // A null intent is a restart after the system killed the process, and the PIN screen went with it.
         val lostLock = intent == null && settings.mode == Mode.PHOTO && settings.locked
         if (lostLock && PhotoGuard.canAskForPin(this)) PhotoGuard.lock(this, at = 0)
+        if (settings.mode != Mode.PHOTO || PhotoGuard.isReady(this)) Alerts.hide(this, Alerts.PHOTO_BROKEN)
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
         unregisterReceiver(unlockReceiver)
+        Alerts.hide(this, Alerts.PHOTO_BROKEN)
         Alarm.cancel()
         super.onDestroy()
     }

@@ -1,6 +1,7 @@
 package app.peekowl.monitor
 
 import android.content.Context
+import app.peekowl.R
 import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockEvent
@@ -20,6 +21,10 @@ object Unlocks {
         if (mode == Mode.SIGNAL) soundAlarm(context, settings)
         // The PIN screen does not need the camera: without it the screen comes, only the photo does not.
         if (mode == Mode.PHOTO && PhotoGuard.canAskForPin(context)) PhotoGuard.lock(context, now)
+        // A permission taken back must not leave photo mode broken without the owner knowing.
+        if (settings.mode == Mode.PHOTO && !PhotoGuard.isReady(context)) {
+            Alerts.show(context, Alerts.PHOTO_BROKEN, R.string.alert_photo_broken)
+        }
         return UnlockEvent(at = now, mode = mode.name)
     }
 
