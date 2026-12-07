@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 
 /**
  * Whether the PIN has been entered for this visit to the app. Kept in memory only, so a restarted
- * process asks again. Every phone unlock closes it.
+ * process asks again. Switching the screen off or unlocking the phone closes it.
  */
 object AppLock {
     private const val TRIP_MS = 2 * 60_000L
