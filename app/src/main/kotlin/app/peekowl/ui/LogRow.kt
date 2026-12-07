@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+
+private val THUMBNAIL = 44.dp
 
 private fun zoned(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
 
@@ -59,7 +62,8 @@ fun LogRow(event: UnlockEvent, caption: String, modifier: Modifier = Modifier, o
     val signal = event.mode == Mode.SIGNAL.name
     val photoMode = event.mode == Mode.PHOTO.name
     val file = Photos.file(context, event.at)
-    val photo = if (photoMode) rememberPhoto(file, sampleSize = 16) else null
+    val thumbnail = with(LocalDensity.current) { THUMBNAIL.roundToPx() }
+    val photo = if (photoMode) rememberPhoto(file, minSidePx = thumbnail) else null
     val (label, textColor, chipColor) = when {
         signal -> Triple(R.string.mode_signal, OwlColors.CoralText, OwlColors.Coral.copy(alpha = 0.18f))
         photoMode -> Triple(R.string.mode_photo, OwlColors.Cyan, OwlColors.Cyan.copy(alpha = 0.18f))
@@ -81,7 +85,7 @@ fun LogRow(event: UnlockEvent, caption: String, modifier: Modifier = Modifier, o
                 photo,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
+                modifier = Modifier.size(THUMBNAIL).clip(RoundedCornerShape(12.dp)),
             )
         } else {
             Box(Modifier.size(44.dp).background(OwlColors.Raised, CircleShape), contentAlignment = Alignment.Center) {

@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -37,7 +38,8 @@ import app.peekowl.data.Photos
 fun PhotoScreen(at: Long, onBack: () -> Unit, onDelete: () -> Unit, contentPadding: PaddingValues) {
     val context = LocalContext.current
     val file = Photos.file(context, at)
-    val image = rememberPhoto(file, sampleSize = 1)
+    // The photo fills the width of the window; a full-size 12 MP bitmap would take about 48 MB.
+    val image = rememberPhoto(file, minSidePx = LocalWindowInfo.current.containerSize.width)
     val shape = RoundedCornerShape(28.dp)
 
     Column(
