@@ -135,8 +135,7 @@ class LockActivity : ComponentActivity() {
                     provider.unbindAll()
                     // A real unlock is already logged by the service; a rehearsal logs itself.
                     if (isRehearsal) {
-                        val events = UnlockDatabase.get(this@LockActivity).events()
-                        lifecycleScope.launch { events.add(UnlockEvent(at = at, mode = Mode.PHOTO.name)) }
+                        UnlockDatabase.record(this@LockActivity, UnlockEvent(at = at, mode = Mode.PHOTO.name))
                     } else {
                         val settings = Settings(this@LockActivity)
                         if (settings.pendingPhotoAt == at) settings.pendingPhotoAt = 0

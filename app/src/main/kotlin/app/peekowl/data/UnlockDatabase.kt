@@ -12,7 +12,11 @@ import androidx.room3.Query
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 
 // The log is read and counted by time.
 @Entity(tableName = "unlock_events", indices = [Index("at")])
@@ -53,6 +57,14 @@ abstract class UnlockDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var instance: UnlockDatabase? = null
+
+        // Outlives any screen, so closing one right after a photo cannot drop its log row.
+        private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        fun record(context: Context, event: UnlockEvent) {
+            val app = context.applicationContext
+            writes.launch { get(app).events().add(event) }
+        }
 
         fun get(context: Context): UnlockDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder<UnlockDatabase>(context.applicationContext, "peekowl.db")
