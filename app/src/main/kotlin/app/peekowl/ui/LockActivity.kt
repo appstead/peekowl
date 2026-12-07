@@ -30,7 +30,6 @@ import androidx.lifecycle.lifecycleScope
 import app.peekowl.R
 import app.peekowl.data.Mode
 import app.peekowl.data.Photos
-import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
 import app.peekowl.data.UnlockEvent
 import app.peekowl.monitor.Alarm
@@ -141,7 +140,7 @@ class LockActivity : ComponentActivity() {
             footer = stringResource(if (rehearsal) R.string.cancel else R.string.emergency_call),
             onFooter = { if (rehearsal) finishAndRemoveTask() else callEmergency() },
             onCorrect = {
-                Settings(this).locked = false
+                PhotoGuard.unlock(this)
                 if (!rehearsal) PhotoGuard.startOwnerPause(this)
                 finishAndRemoveTask()
             },
@@ -165,7 +164,7 @@ class LockActivity : ComponentActivity() {
             allowFingerprint = true,
             hint = if (seconds > 0) stringResource(R.string.alarm_in, seconds) else stringResource(R.string.alarm_sounding),
             footer = stringResource(R.string.emergency_call),
-            onFooter = ::callEmergency,
+            onFooter = ::dialEmergency,
             onCorrect = {
                 Alarm.cancel()
                 PhotoGuard.startOwnerPause(this)
@@ -175,7 +174,16 @@ class LockActivity : ComponentActivity() {
     }
 
     private fun callEmergency() {
-        PhotoGuard.allowEmergencyCall()
+        if (PhotoGuard.allowEmergencyCall()) {
+            dialEmergency()
+        } else {
+            // The system lock screen always offers the call, and this screen never covers it.
+            Toast.makeText(this, R.string.emergency_use_lock_screen, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** The countdown does not lock, so it needs no window to keep the PIN screen away. */
+    private fun dialEmergency() {
         try {
             startActivity(Intent(Intent.ACTION_DIAL, "tel:112".toUri()))
         } catch (error: ActivityNotFoundException) {

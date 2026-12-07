@@ -19,17 +19,20 @@ import app.peekowl.ui.LockActivity
 /**
  * Opens the PIN screen of photo mode and puts it back when someone leaves it.
  *
- * It waits for the end of a call, and stays away for a while after "Emergency call". Without the optional
- * phone permission, a call ringing without sound goes unnoticed.
+ * It waits for the end of a call, and stays away once for a few seconds after "Emergency call". Without the
+ * optional phone permission, a call ringing without sound goes unnoticed.
  * Starting an activity from the background relies on the "display over other apps" permission.
  */
 object PhotoGuard {
     private const val RETURN_DELAY_MS = 700L
     private const val CALL_RECHECK_MS = 2_000L
-    private const val EMERGENCY_GRACE_MS = 60_000L
+    private const val EMERGENCY_GRACE_MS = 15_000L
 
     private val handler = Handler(Looper.getMainLooper())
     private var quietUntil = 0L
+
+    // One dialer window until the right PIN; repeated windows would be a way past the screen.
+    private var graceUsed = false
 
     // In memory on purpose: a restarted process or phone starts without the pause.
     private var ownerUntil = 0L
@@ -81,8 +84,18 @@ object PhotoGuard {
         )
     }
 
-    fun allowEmergencyCall() {
+    /** Keeps the PIN screen away long enough to place the call; false once used until the right PIN. */
+    fun allowEmergencyCall(): Boolean {
+        if (graceUsed) return false
+        graceUsed = true
         quietUntil = SystemClock.elapsedRealtime() + EMERGENCY_GRACE_MS
+        return true
+    }
+
+    /** The right PIN ends the lock. */
+    fun unlock(context: Context) {
+        Settings(context).locked = false
+        graceUsed = false
     }
 
     fun startOwnerPause(context: Context) {

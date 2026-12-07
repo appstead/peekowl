@@ -31,6 +31,7 @@ import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
 import app.peekowl.monitor.Health
 import app.peekowl.monitor.MonitorService
+import app.peekowl.monitor.PhotoGuard
 import app.peekowl.monitor.ProtectionTile
 import kotlinx.coroutines.launch
 
@@ -119,7 +120,7 @@ private fun PeekOwlApp() {
                 // The summary belongs to one visit; this one counts afresh.
                 missedUnlocks = 0
                 missedPhotos = 0
-                Settings(context).locked = false
+                PhotoGuard.unlock(context)
                 AppLock.open()
             },
         )

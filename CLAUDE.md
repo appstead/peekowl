@@ -55,7 +55,8 @@ docs/               design.md, android.md
   passes. It is off by default. `ui/Fingerprint.kt`.
 - **Five wrong PINs pause entry for 30 s**, across app and phone restarts. `data/Settings.kt`.
 - **The PIN screen waits for the end of a call and keeps "Emergency call".** A silently ringing call is
-  seen only with the optional phone permission. `monitor/PhotoGuard.kt`.
+  seen only with the optional phone permission. "Emergency call" keeps the screen away for 15 s once
+  until the right PIN; after that it points to the system lock screen. `monitor/PhotoGuard.kt`.
 - **The camera is used only from a visible activity.** `ui/LockActivity.kt`.
 - **The service is started from the visible app**, or Android 17 mutes the alarm. `ui/MainActivity.kt`.
 - **Photos never leave private storage by themselves**; only an explicit share. `data/Photos.kt`.

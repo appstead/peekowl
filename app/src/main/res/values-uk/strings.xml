@@ -130,4 +130,5 @@
     <string name="problem_calls">Беззвучні виклики не видно</string>
     <string name="channel_alerts">Проблеми захисту</string>
     <string name="alert_photo_broken">Режим фото працює не повністю: бракує знімка або PIN-екрана. Торкніться, щоб побачити чому.</string>
+    <string name="emergency_use_lock_screen">Щоб подзвонити ще раз, натисніть кнопку живлення й торкніться «Екстрений виклик» на екрані блокування</string>
 </resources>

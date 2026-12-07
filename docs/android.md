@@ -44,3 +44,7 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 | stuck behind the PIN screen | `adb shell am force-stop app.peekowl` (keeps data) |
 
 Without adb, boot into safe mode to remove the app.
+
+A forgotten PIN has no way back by design: any recovery on the phone would also serve whoever holds it.
+Force stop over adb removes the PIN screen and stops protection until the app is opened; removing the app
+deletes the photos.
