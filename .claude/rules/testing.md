@@ -43,7 +43,7 @@ survives a process restart.
 ## Placement and style
 
 - JVM tests in `app/src/test/kotlin/` for pure logic; device tests in `app/src/androidTest/kotlin/` for
-  Room, Compose and permissions. Neither source set or its dependencies exist yet.
+  Room, Compose and permissions. Only the JVM source set exists, with JUnit 4.
 - Time-based logic takes the clock as a parameter before it can be tested; do not sleep for 30 s.
 
 - Placement and naming follow `CLAUDE.md` → Workflow settings → Test placement, and the neighbouring

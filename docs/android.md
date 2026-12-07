@@ -29,7 +29,14 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 - App entry PIN (also after settings, share and rehearsal trips), changing the PIN, owner pause, health card.
 - PIN screen coming back after Home: the user reported the test passed, but logcat showed no relaunch.
 - Alarm sound, and sound after reboot and reopening the app.
-- Emergency call from the PIN screen; the 30 s pause after five wrong PINs.
+- Emergency call from the PIN screen (15 s once); the growing pause after wrong PINs, also across a reboot.
+- The first unlock after a reboot: logged, photographed and locked.
+- The PIN screen after the system restarts the service (for example after revoking the camera), and the
+  "photo mode is not fully working" and "alarm is silent" alerts.
+- The PIN screen as a pop-up window or split screen: refused, or reopened full screen.
+- A photo still taken after Home or a rotation in the first second; time from unlock to the photo file.
+- The app asking for its PIN after the screen goes off, with protection off.
+- Photo size at 1280×960, and migration of an installed log to schema 3.
 
 ## Working with the phone
 
@@ -44,3 +51,7 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 | stuck behind the PIN screen | `adb shell am force-stop app.peekowl` (keeps data) |
 
 Without adb, boot into safe mode to remove the app.
+
+A forgotten PIN has no way back by design: any recovery on the phone would also serve whoever holds it.
+Force stop over adb removes the PIN screen and stops protection until the app is opened; removing the app
+deletes the photos.

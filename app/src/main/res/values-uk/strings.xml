@@ -37,7 +37,7 @@
     <string name="photo_info">Фронтальна камера, після розблокування</string>
     <string name="share">Поділитися</string>
     <string name="setup_title">Режим «Фото»</string>
-    <string name="setup_intro">Щоб сова могла зробити знімок і показати PIN-екран, потрібні дозволи.</string>
+    <string name="setup_intro">Після кожного розблокування режим фото знімає фронтальною камерою того, хто тримає телефон, без превʼю і звуку, та просить PIN застосунку. Знімки зберігаються лише на цьому телефоні. Для цього сові потрібні дозволи нижче.</string>
     <string name="perm_camera">Камера</string>
     <string name="perm_camera_hint">Знімок фронтальною камерою</string>
     <string name="perm_overlay">Поверх застосунків</string>
@@ -128,4 +128,10 @@
     <string name="perm_phone">Телефон</string>
     <string name="perm_phone_hint">Щоб PIN-екран не перекривав дзвінки</string>
     <string name="problem_calls">Беззвучні виклики не видно</string>
+    <string name="channel_alerts">Проблеми захисту</string>
+    <string name="alert_photo_broken">Режим фото працює не повністю: бракує знімка або PIN-екрана. Торкніться, щоб побачити чому.</string>
+    <string name="emergency_use_lock_screen">Щоб подзвонити ще раз, натисніть кнопку живлення й торкніться «Екстрений виклик» на екрані блокування</string>
+    <string name="pin_paused_hint_minutes">Зачекайте %1$d хв</string>
+    <string name="alert_muted">Після перезапуску сигнал беззвучний. Відкрийте PeekOwl, щоб повернути звук.</string>
+    <string name="log_caption_photo_deleted">Знімок видалено з PIN</string>
 </resources>

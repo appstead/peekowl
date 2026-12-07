@@ -30,9 +30,10 @@ Run from the repository root. Versions are in `gradle/libs.versions.toml`.
 | Gate | Command |
 |------|---------|
 | compile and lint | `./gradlew assembleDebug lintDebug` |
-| test | none yet |
+| test | `./gradlew testDebugUnitTest` (JVM unit tests) |
 
-Two lint warnings predate any change: a newer Gradle exists, and `fullBackupContent` is not set.
+Expected lint warnings: a newer Gradle exists, `fullBackupContent` is not set, and two on
+`resizeableActivity="false"` of `LockActivity`, kept on purpose so the PIN screen cannot become a window.
 
 ## Architecture
 
@@ -53,9 +54,11 @@ docs/               design.md, android.md
 - **With a PIN set, the app opens only with it**, and every phone unlock closes it again. `ui/AppLock.kt`.
 - **A fingerprint never replaces the PIN for deleting photos or changing the PIN**: any enrolled finger
   passes. It is off by default. `ui/Fingerprint.kt`.
-- **Five wrong PINs pause entry for 30 s**, across app and phone restarts. `data/Settings.kt`.
+- **Five wrong PINs pause entry**: 30 s, then longer with every further five, up to an hour, until the right
+  PIN. Across app and phone restarts, on a clock the user cannot set. `data/PinAttempts.kt`.
 - **The PIN screen waits for the end of a call and keeps "Emergency call".** A silently ringing call is
-  seen only with the optional phone permission. `monitor/PhotoGuard.kt`.
+  seen only with the optional phone permission. "Emergency call" keeps the screen away for 15 s once
+  until the right PIN; after that it points to the system lock screen. `monitor/PhotoGuard.kt`.
 - **The camera is used only from a visible activity.** `ui/LockActivity.kt`.
 - **The service is started from the visible app**, or Android 17 mutes the alarm. `ui/MainActivity.kt`.
 - **Photos never leave private storage by themselves**; only an explicit share. `data/Photos.kt`.
@@ -74,7 +77,7 @@ Android's own "clear data" and uninstall still remove photos; the app cannot pre
 | AI attribution in commits and PRs | none |
 | Issue tracker and key | none |
 | Testing policy | `on-request` |
-| Test placement | `app/src/test/kotlin/`, `app/src/androidTest/kotlin/` (not created yet) |
+| Test placement | `app/src/test/kotlin/` (JUnit 4), `app/src/androidTest/kotlin/` (not created yet) |
 | Coverage checker | none |
 | Versioning | SemVer in `app/build.gradle.kts`, bumped by hand |
 | Reports and plans | `docs/audits/` · `docs/plans/` |

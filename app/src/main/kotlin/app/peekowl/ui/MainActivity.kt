@@ -1,8 +1,13 @@
 package app.peekowl.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -22,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.peekowl.R
@@ -31,21 +37,42 @@ import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
 import app.peekowl.monitor.Health
 import app.peekowl.monitor.MonitorService
+import app.peekowl.monitor.PhotoGuard
 import app.peekowl.monitor.ProtectionTile
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = AppLock.close()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Not left to the service: with protection off it is not running, and a trip keeps the app open.
+        ContextCompat.registerReceiver(
+            this,
+            screenOff,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         // Light system bar icons: the app is dark whatever the system theme is.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        // The recents thumbnail would show photos without the PIN.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        // The recents thumbnail would show photos without the PIN; before API 33 only FLAG_SECURE hides it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        } else {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         if (Settings(this).enabled && !MonitorService.isRunning) Health.foundStopped = true
         setContent { PeekOwlTheme { PeekOwlApp() } }
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(screenOff)
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -119,7 +146,7 @@ private fun PeekOwlApp() {
                 // The summary belongs to one visit; this one counts afresh.
                 missedUnlocks = 0
                 missedPhotos = 0
-                Settings(context).locked = false
+                PhotoGuard.unlock(context)
                 AppLock.open()
             },
         )
@@ -166,10 +193,9 @@ private fun PeekOwlApp() {
             Screen.JOURNAL -> JournalScreen(
                 events = events,
                 onBack = ::back,
-                // A log without photos is cleared at once; photos need the PIN.
                 onClear = {
                     scope.launch {
-                        if (Photos.times(context).isEmpty()) dao.clear() else screen = Screen.CONFIRM_CLEAR
+                        if (Photos.clearNeedsPin(context)) screen = Screen.CONFIRM_CLEAR else dao.clear()
                     }
                 },
                 onOpenPhoto = ::openPhoto,
@@ -186,6 +212,7 @@ private fun PeekOwlApp() {
                 onCorrect = {
                     scope.launch {
                         Photos.delete(context, photoAt)
+                        dao.markPhotoDeleted(photoAt)
                         screen = photoFrom
                     }
                 },

@@ -38,7 +38,7 @@
     <string name="photo_info">Front camera, after unlock</string>
     <string name="share">Share</string>
     <string name="setup_title">Photo mode</string>
-    <string name="setup_intro">The owl needs permissions to take a photo and show the PIN screen.</string>
+    <string name="setup_intro">After every unlock, photo mode takes a picture of whoever holds the phone with the front camera, without a preview or sound, and asks for the app PIN. Photos stay only on this phone. For this the owl needs the permissions below.</string>
     <string name="perm_camera">Camera</string>
     <string name="perm_camera_hint">Front camera photo</string>
     <string name="perm_overlay">Over other apps</string>
@@ -127,4 +127,10 @@
     <string name="perm_phone">Phone calls</string>
     <string name="perm_phone_hint">So the PIN screen does not cover a call</string>
     <string name="problem_calls">Silent calls are not seen</string>
+    <string name="channel_alerts">Protection problems</string>
+    <string name="alert_photo_broken">Photo mode is not fully working: the photo or the PIN screen is missing. Tap to see why.</string>
+    <string name="emergency_use_lock_screen">To call again, press the power button and tap “Emergency call” on the lock screen</string>
+    <string name="pin_paused_hint_minutes">Wait %1$d min</string>
+    <string name="alert_muted">After a restart the alarm is silent. Open PeekOwl to bring the sound back.</string>
+    <string name="log_caption_photo_deleted">Photo deleted with the PIN</string>
 </resources>

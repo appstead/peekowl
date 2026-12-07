@@ -19,8 +19,6 @@ import app.peekowl.R
 import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
-import app.peekowl.data.UnlockEvent
-import app.peekowl.ui.AppLock
 import app.peekowl.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,12 +63,24 @@ class MonitorService : Service() {
             0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(restricted), type)
+        // A null intent is a restart after the system killed the process, and the PIN screen went with it.
+        val lostLock = intent == null && settings.mode == Mode.PHOTO && settings.locked
+        if (lostLock && PhotoGuard.canAskForPin(this)) PhotoGuard.lock(this, at = 0)
+        if (settings.mode != Mode.PHOTO || PhotoGuard.isReady(this)) Alerts.hide(this, Alerts.PHOTO_BROKEN)
+        // The quiet status text alone goes unseen for days, and the alarm stays silent all that time.
+        if (restricted && settings.mode == Mode.SIGNAL) {
+            Alerts.show(this, Alerts.MUTED, R.string.alert_muted)
+        } else {
+            Alerts.hide(this, Alerts.MUTED)
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         isRunning = false
         unregisterReceiver(unlockReceiver)
+        Alerts.hide(this, Alerts.PHOTO_BROKEN)
+        Alerts.hide(this, Alerts.MUTED)
         Alarm.cancel()
         super.onDestroy()
     }
@@ -78,23 +88,8 @@ class MonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun onUnlock() {
-        AppLock.close()
-        // Outside the schedule, or just after the owner entered the PIN, the unlock is only recorded.
-        val quiet = !settings.isScheduledNow() || PhotoGuard.ownerPauseLeft() > 0
-        val mode = if (quiet) Mode.SILENT else settings.mode
-        val now = System.currentTimeMillis()
-        if (mode == Mode.SIGNAL) soundAlarm()
-        if (mode == Mode.PHOTO && PhotoGuard.isReady(this)) PhotoGuard.lock(this, now)
-        val event = UnlockEvent(at = now, mode = mode.name)
+        val event = Unlocks.react(this, System.currentTimeMillis())
         scope.launch { UnlockDatabase.get(this@MonitorService).events().add(event) }
-    }
-
-    private fun soundAlarm() {
-        // Without a way to ask for the PIN there is nothing to wait for; a call is never covered.
-        val canCancel = PhotoGuard.canAskForPin(this) && !PhotoGuard.isInCall(this)
-        val delay = if (canCancel) settings.sirenDelaySeconds else 0
-        Alarm.trigger(this, delay)
-        if (delay > 0) PhotoGuard.showCountdown(this)
     }
 
     private fun notification(restricted: Boolean): Notification {

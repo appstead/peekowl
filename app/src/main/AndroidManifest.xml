@@ -38,11 +38,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Not resizable: as a pop-up or half of a split screen it would leave the rest of the phone open. -->
         <activity
             android:name=".ui.LockActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
+            android:resizeableActivity="false"
             android:taskAffinity="" />
 
         <provider

@@ -19,6 +19,11 @@ object Photos {
         withContext(Dispatchers.IO) { directory(context).mkdirs() }
     }
 
+    suspend fun exists(context: Context, at: Long): Boolean = withContext(Dispatchers.IO) { file(context, at).exists() }
+
+    /** Clearing the log deletes the photos too, so it takes the PIN while any exists. */
+    suspend fun clearNeedsPin(context: Context): Boolean = times(context).isNotEmpty()
+
     /** Event times that have a photo. */
     suspend fun times(context: Context): Set<Long> = withContext(Dispatchers.IO) {
         directory(context).list().orEmpty().mapNotNull { it.removeSuffix(".jpg").toLongOrNull() }.toSet()

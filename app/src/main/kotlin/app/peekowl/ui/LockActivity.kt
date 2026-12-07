@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Size
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -15,6 +16,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.runtime.Composable
@@ -51,13 +54,20 @@ class LockActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent { PeekOwlTheme { if (countdown) CountdownScreen() else LockScreen() } }
-        handle(intent, takePhoto = savedInstanceState == null)
+        handle(intent)
+        // In case the system makes it a window anyway: such a window stays started, so onStop never comes.
+        addOnMultiWindowModeChangedListener { info ->
+            if (info.isInMultiWindowMode && !rehearsal && !countdown) {
+                PhotoGuard.onLeft(this)
+                finishAndRemoveTask()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handle(intent, takePhoto = true)
+        handle(intent)
     }
 
     override fun onStart() {
@@ -70,11 +80,13 @@ class LockActivity : ComponentActivity() {
         if (!rehearsal && !isFinishing && !isChangingConfigurations) PhotoGuard.onLeft(this)
     }
 
-    private fun handle(intent: Intent, takePhoto: Boolean) {
+    private fun handle(intent: Intent) {
         countdown = intent.getBooleanExtra(EXTRA_COUNTDOWN, false)
         rehearsal = intent.getBooleanExtra(EXTRA_REHEARSAL, false)
-        val at = intent.getLongExtra(EXTRA_AT, 0)
-        if (takePhoto && at != 0L && PhotoGuard.hasCamera(this)) capture(at)
+        // Shown again after the person left or turned the phone: the photo of that unlock is still owed.
+        val owed = if (rehearsal || countdown) 0L else Settings(this).pendingPhotoAt
+        val at = intent.getLongExtra(EXTRA_AT, 0).takeIf { it != 0L } ?: owed
+        if (at != 0L && PhotoGuard.hasCamera(this)) capture(at)
     }
 
     private fun capture(at: Long) {
@@ -82,9 +94,19 @@ class LockActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 Photos.prepare(this@LockActivity)
+                if (Photos.exists(this@LockActivity, at)) return@launch
                 val provider = ProcessCameraProvider.awaitInstance(this@LockActivity)
                 val photo = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    // Enough to recognise a face; full resolution only grows storage that is never pruned.
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(PHOTO_SIZE, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                            )
+                            .build(),
+                    )
+                    .setJpegQuality(JPEG_QUALITY)
                     .build()
                 // There is no preview, so a few frames are consumed first to let exposure settle.
                 val warmUp = ImageAnalysis.Builder().build()
@@ -113,8 +135,10 @@ class LockActivity : ComponentActivity() {
                     provider.unbindAll()
                     // A real unlock is already logged by the service; a rehearsal logs itself.
                     if (isRehearsal) {
-                        val events = UnlockDatabase.get(this@LockActivity).events()
-                        lifecycleScope.launch { events.add(UnlockEvent(at = at, mode = Mode.PHOTO.name)) }
+                        UnlockDatabase.record(this@LockActivity, UnlockEvent(at = at, mode = Mode.PHOTO.name))
+                    } else {
+                        val settings = Settings(this@LockActivity)
+                        if (settings.pendingPhotoAt == at) settings.pendingPhotoAt = 0
                     }
                 }
 
@@ -141,7 +165,7 @@ class LockActivity : ComponentActivity() {
             footer = stringResource(if (rehearsal) R.string.cancel else R.string.emergency_call),
             onFooter = { if (rehearsal) finishAndRemoveTask() else callEmergency() },
             onCorrect = {
-                Settings(this).locked = false
+                PhotoGuard.unlock(this)
                 if (!rehearsal) PhotoGuard.startOwnerPause(this)
                 finishAndRemoveTask()
             },
@@ -165,7 +189,7 @@ class LockActivity : ComponentActivity() {
             allowFingerprint = true,
             hint = if (seconds > 0) stringResource(R.string.alarm_in, seconds) else stringResource(R.string.alarm_sounding),
             footer = stringResource(R.string.emergency_call),
-            onFooter = ::callEmergency,
+            onFooter = ::dialEmergency,
             onCorrect = {
                 Alarm.cancel()
                 PhotoGuard.startOwnerPause(this)
@@ -175,7 +199,16 @@ class LockActivity : ComponentActivity() {
     }
 
     private fun callEmergency() {
-        PhotoGuard.allowEmergencyCall()
+        if (PhotoGuard.allowEmergencyCall()) {
+            dialEmergency()
+        } else {
+            // The system lock screen always offers the call, and this screen never covers it.
+            Toast.makeText(this, R.string.emergency_use_lock_screen, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** The countdown does not lock, so it needs no window to keep the PIN screen away. */
+    private fun dialEmergency() {
         try {
             startActivity(Intent(Intent.ACTION_DIAL, "tel:112".toUri()))
         } catch (error: ActivityNotFoundException) {
@@ -188,5 +221,9 @@ class LockActivity : ComponentActivity() {
         const val EXTRA_REHEARSAL = "rehearsal"
         const val EXTRA_COUNTDOWN = "countdown"
         private const val WARM_UP_FRAMES = 12
+        private const val JPEG_QUALITY = 85
+
+        // Landscape, as CameraX takes sizes in the sensor's orientation.
+        private val PHOTO_SIZE = Size(1280, 960)
     }
 }
