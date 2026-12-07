@@ -52,6 +52,13 @@ class LockActivity : ComponentActivity() {
         )
         setContent { PeekOwlTheme { if (countdown) CountdownScreen() else LockScreen() } }
         handle(intent)
+        // In case the system makes it a window anyway: such a window stays started, so onStop never comes.
+        addOnMultiWindowModeChangedListener { info ->
+            if (info.isInMultiWindowMode && !rehearsal && !countdown) {
+                PhotoGuard.onLeft(this)
+                finishAndRemoveTask()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

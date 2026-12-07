@@ -32,7 +32,8 @@ Run from the repository root. Versions are in `gradle/libs.versions.toml`.
 | compile and lint | `./gradlew assembleDebug lintDebug` |
 | test | none yet |
 
-Two lint warnings predate any change: a newer Gradle exists, and `fullBackupContent` is not set.
+Expected lint warnings: a newer Gradle exists, `fullBackupContent` is not set, and two on
+`resizeableActivity="false"` of `LockActivity`, kept on purpose so the PIN screen cannot become a window.
 
 ## Architecture
 
