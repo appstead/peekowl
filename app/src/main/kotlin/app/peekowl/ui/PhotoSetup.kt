@@ -45,7 +45,7 @@ import app.peekowl.data.Settings
 import app.peekowl.monitor.PhotoGuard
 import kotlinx.coroutines.launch
 
-/** Permissions of photo mode. Camera and overlay are required, the other two are advice. */
+/** Permissions of photo mode. Camera and overlay are required, the others are advice. */
 @Composable
 fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: PaddingValues) {
     val context = LocalContext.current
@@ -72,6 +72,12 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
             openAppSettings()
         }
     }
+    val askPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        revision++
+        if (!granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) == false) {
+            openAppSettings()
+        }
+    }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         revision++
         if (!granted) openAppSettings()
@@ -81,6 +87,7 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
         Grants(
             camera = PhotoGuard.hasCamera(context),
             overlay = SystemSettings.canDrawOverlays(context),
+            phone = PhotoGuard.seesCalls(context),
             notifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED,
@@ -105,6 +112,9 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
         PermissionCard(R.string.perm_overlay, R.string.perm_overlay_hint, state.overlay) {
             openSystemScreen(SystemSettings.ACTION_MANAGE_OVERLAY_PERMISSION)
         }
+        PermissionCard(R.string.perm_phone, R.string.perm_phone_hint, state.phone) {
+            askPhone.launch(Manifest.permission.READ_PHONE_STATE)
+        }
         PermissionCard(R.string.perm_notifications, R.string.perm_notifications_hint, state.notifications) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -119,7 +129,13 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
     }
 }
 
-private data class Grants(val camera: Boolean, val overlay: Boolean, val notifications: Boolean, val battery: Boolean)
+private data class Grants(
+    val camera: Boolean,
+    val overlay: Boolean,
+    val phone: Boolean,
+    val notifications: Boolean,
+    val battery: Boolean,
+)
 
 @Composable
 private fun PermissionCard(title: Int, hint: Int, granted: Boolean, onGrant: () -> Unit) {

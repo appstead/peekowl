@@ -125,4 +125,7 @@
     </plurals>
     <string name="language">Мова</string>
     <string name="language_system">Системна</string>
+    <string name="perm_phone">Телефон</string>
+    <string name="perm_phone_hint">Щоб PIN-екран не перекривав дзвінки</string>
+    <string name="problem_calls">Беззвучні виклики не видно</string>
 </resources>

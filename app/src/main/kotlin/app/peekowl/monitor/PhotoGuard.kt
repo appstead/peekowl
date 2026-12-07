@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings as SystemSettings
+import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import app.peekowl.data.Settings
 import app.peekowl.ui.LockActivity
@@ -18,8 +19,8 @@ import app.peekowl.ui.LockActivity
 /**
  * Opens the PIN screen of photo mode and puts it back when someone leaves it.
  *
- * It waits for the end of a call, and stays away for a while after "Emergency call". A call counts when
- * the audio mode shows it, which ringing without sound does not.
+ * It waits for the end of a call, and stays away for a while after "Emergency call". Without the optional
+ * phone permission, a call ringing without sound goes unnoticed.
  * Starting an activity from the background relies on the "display over other apps" permission.
  */
 object PhotoGuard {
@@ -42,8 +43,18 @@ object PhotoGuard {
     /** Whether a PIN screen can be opened from the background. */
     fun canAskForPin(context: Context) = SystemSettings.canDrawOverlays(context) && Settings(context).hasPin
 
-    fun isInCall(context: Context) =
-        context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
+    fun seesCalls(context: Context) =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** The audio mode covers calls in other apps; Telecom also knows a call that rings silently. */
+    fun isInCall(context: Context): Boolean {
+        if (context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL) return true
+        // Checked here rather than through seesCalls, so that lint can follow it.
+        val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE)
+        if (permission != PackageManager.PERMISSION_GRANTED) return false
+        return context.getSystemService(TelecomManager::class.java)?.isInCall == true
+    }
 
     /** [at] names the photo to take; 0 shows the screen without taking one. */
     fun lock(context: Context, at: Long) {

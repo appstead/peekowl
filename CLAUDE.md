@@ -54,7 +54,8 @@ docs/               design.md, android.md
 - **A fingerprint never replaces the PIN for deleting photos or changing the PIN**: any enrolled finger
   passes. It is off by default. `ui/Fingerprint.kt`.
 - **Five wrong PINs pause entry for 30 s**, across app and phone restarts. `data/Settings.kt`.
-- **The PIN screen never covers a call and keeps "Emergency call".** `monitor/PhotoGuard.kt`.
+- **The PIN screen waits for the end of a call and keeps "Emergency call".** A silently ringing call is
+  seen only with the optional phone permission. `monitor/PhotoGuard.kt`.
 - **The camera is used only from a visible activity.** `ui/LockActivity.kt`.
 - **The service is started from the visible app**, or Android 17 mutes the alarm. `ui/MainActivity.kt`.
 - **Photos never leave private storage by themselves**; only an explicit share. `data/Photos.kt`.

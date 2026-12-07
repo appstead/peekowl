@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as SystemSettings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -134,6 +135,15 @@ fun HomeScreen(
         Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
     )
 
+    val activity = LocalActivity.current
+    val askPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        revision++
+        // After two refusals Android stops asking; only the settings page is left.
+        if (!granted && activity?.shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) == false) {
+            openAppDetails()
+        }
+    }
+
     fun fix(problem: Problem) {
         when (problem) {
             Problem.STOPPED -> {
@@ -142,6 +152,7 @@ fun HomeScreen(
             }
             Problem.CAMERA, Problem.OVERLAY -> onSetUpPhoto()
             Problem.PIN -> onSetPin()
+            Problem.CALLS -> askPhone.launch(Manifest.permission.READ_PHONE_STATE)
             Problem.NOTIFICATIONS -> openSystemScreen(
                 Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                     .putExtra(SystemSettings.EXTRA_APP_PACKAGE, context.packageName),
@@ -399,6 +410,7 @@ private fun HealthCard(problems: List<Problem>, onFix: (Problem) -> Unit) {
                             Problem.CAMERA -> R.string.problem_camera
                             Problem.OVERLAY -> R.string.problem_overlay
                             Problem.PIN -> R.string.problem_pin
+                            Problem.CALLS -> R.string.problem_calls
                             Problem.NOTIFICATIONS -> R.string.problem_notifications
                             Problem.BATTERY -> R.string.problem_battery
                         },

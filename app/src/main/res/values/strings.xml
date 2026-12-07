@@ -124,4 +124,7 @@
     <string name="language_system">System</string>
     <string name="language_uk" translatable="false">Українська</string>
     <string name="language_en" translatable="false">English</string>
+    <string name="perm_phone">Phone calls</string>
+    <string name="perm_phone_hint">So the PIN screen does not cover a call</string>
+    <string name="problem_calls">Silent calls are not seen</string>
 </resources>
