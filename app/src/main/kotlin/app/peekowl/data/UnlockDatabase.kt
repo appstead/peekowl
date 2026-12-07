@@ -38,7 +38,7 @@ interface UnlockDao {
     suspend fun clear()
 }
 
-@Database(entities = [UnlockEvent::class], version = 1, exportSchema = false)
+@Database(entities = [UnlockEvent::class], version = 1, exportSchema = true)
 abstract class UnlockDatabase : RoomDatabase() {
     abstract fun events(): UnlockDao
 
