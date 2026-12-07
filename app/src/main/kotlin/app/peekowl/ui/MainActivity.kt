@@ -207,6 +207,7 @@ private fun PeekOwlApp() {
                 onCorrect = {
                     scope.launch {
                         Photos.delete(context, photoAt)
+                        dao.markPhotoDeleted(photoAt)
                         screen = photoFrom
                     }
                 },

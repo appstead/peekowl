@@ -2,6 +2,7 @@ package app.peekowl.data
 
 import android.content.Context
 import androidx.room3.AutoMigration
+import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
@@ -24,6 +25,8 @@ data class UnlockEvent(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val at: Long,
     val mode: String,
+    /** The owner deleted the photo with the PIN; the unlock itself stays in the log. */
+    @ColumnInfo(defaultValue = "0") val photoDeleted: Boolean = false,
 )
 
 @Dao
@@ -38,6 +41,9 @@ interface UnlockDao {
     )
     fun latest(): Flow<List<UnlockEvent>>
 
+    @Query("UPDATE unlock_events SET photoDeleted = 1 WHERE at = :at")
+    suspend fun markPhotoDeleted(at: Long)
+
     @Query("SELECT COUNT(*) FROM unlock_events WHERE at > :since")
     suspend fun countSince(since: Long): Int
 
@@ -47,9 +53,9 @@ interface UnlockDao {
 
 @Database(
     entities = [UnlockEvent::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class UnlockDatabase : RoomDatabase() {
     abstract fun events(): UnlockDao

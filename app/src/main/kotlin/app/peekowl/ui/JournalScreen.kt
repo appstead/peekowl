@@ -74,6 +74,7 @@ fun JournalScreen(
                     event.mode != Mode.PHOTO.name -> R.string.log_caption_silent
                     withPhoto == null -> null
                     event.at in withPhoto.orEmpty() -> R.string.log_caption_photo
+                    event.photoDeleted -> R.string.log_caption_photo_deleted
                     else -> R.string.log_caption_no_photo
                 }
                 LogRow(event, caption = caption?.let { stringResource(it) }.orEmpty(), onOpenPhoto = onOpenPhoto)
