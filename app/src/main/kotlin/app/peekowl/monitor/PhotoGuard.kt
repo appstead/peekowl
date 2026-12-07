@@ -18,7 +18,8 @@ import app.peekowl.ui.LockActivity
 /**
  * Opens the PIN screen of photo mode and puts it back when someone leaves it.
  *
- * It never covers a ringing or ongoing call, and stays away for a while after "Emergency call".
+ * It waits for the end of a call, and stays away for a while after "Emergency call". A call counts when
+ * the audio mode shows it, which ringing without sound does not.
  * Starting an activity from the background relies on the "display over other apps" permission.
  */
 object PhotoGuard {
@@ -48,7 +49,13 @@ object PhotoGuard {
     fun lock(context: Context, at: Long) {
         Settings(context).locked = true
         quietUntil = 0
-        show(context, at, rehearsal = false)
+        onShown() // drops a wait left over from an earlier lock
+        // Unlocked during a call: the screen and its photo follow when the call ends.
+        if (isInCall(context)) {
+            showWhenFree(context, at, CALL_RECHECK_MS)
+        } else {
+            show(context, at, rehearsal = false)
+        }
     }
 
     /** The whole sequence with a "Cancel" button and nothing to get stuck in. */
@@ -82,7 +89,9 @@ object PhotoGuard {
         pending = null
     }
 
-    fun onLeft(context: Context) {
+    fun onLeft(context: Context) = showWhenFree(context, at = 0, delayMs = RETURN_DELAY_MS)
+
+    private fun showWhenFree(context: Context, at: Long, delayMs: Long) {
         onShown()
         val app = context.applicationContext
         val task = object : Runnable {
@@ -96,12 +105,12 @@ object PhotoGuard {
                 when {
                     inCall -> handler.postDelayed(this, CALL_RECHECK_MS)
                     wait > 0 -> handler.postDelayed(this, wait)
-                    else -> show(app, at = 0, rehearsal = false)
+                    else -> show(app, at, rehearsal = false)
                 }
             }
         }
         pending = task
-        handler.postDelayed(task, RETURN_DELAY_MS)
+        handler.postDelayed(task, delayMs)
     }
 
     private fun show(context: Context, at: Long, rehearsal: Boolean) {
