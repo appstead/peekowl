@@ -1,9 +1,11 @@
 package app.peekowl.data
 
 import android.content.Context
+import androidx.room3.AutoMigration
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Entity
+import androidx.room3.Index
 import androidx.room3.Insert
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
@@ -12,7 +14,8 @@ import androidx.room3.RoomDatabase
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "unlock_events")
+// The log is read and counted by time.
+@Entity(tableName = "unlock_events", indices = [Index("at")])
 data class UnlockEvent(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val at: Long,
@@ -38,7 +41,12 @@ interface UnlockDao {
     suspend fun clear()
 }
 
-@Database(entities = [UnlockEvent::class], version = 1, exportSchema = true)
+@Database(
+    entities = [UnlockEvent::class],
+    version = 2,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class UnlockDatabase : RoomDatabase() {
     abstract fun events(): UnlockDao
 
