@@ -15,6 +15,7 @@ object Alarm {
     private val handler = Handler(Looper.getMainLooper())
     private val siren = Siren()
     private var task: Runnable? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var ringsAt = 0L
     private var endsAt = 0L
 
@@ -34,9 +35,9 @@ object Alarm {
             return
         }
         // Switching the screen off must not postpone the alarm until the next wake-up.
-        app.getSystemService(PowerManager::class.java)
+        wakeLock = app.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PeekOwl:alarm")
-            .acquire(delayMs + 1_000)
+            .apply { acquire(delayMs + 1_000) }
         task = ring
         handler.postDelayed(ring, delayMs)
     }
@@ -49,6 +50,9 @@ object Alarm {
     fun cancel() {
         task?.let(handler::removeCallbacks)
         task = null
+        // A cancelled countdown needs no awake CPU; the timeout would otherwise hold it up to its end.
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
         siren.stop()
         ringsAt = 0
         endsAt = 0
