@@ -28,8 +28,8 @@ new behaviour — often it does, and nothing is needed.
 
 ## 2. Learn the conventions
 
-- No test source sets or test dependencies exist yet. The first run proposes them in the plan: JUnit for
-  `app/src/test/kotlin/`, AndroidX Test and Compose UI test for `app/src/androidTest/kotlin/`, versions in
+- JVM tests exist in `app/src/test/kotlin/` with JUnit 4; follow them. `androidTest` does not exist yet: the
+  first run that needs it proposes AndroidX Test and Compose UI test in the plan, versions in
   `gradle/libs.versions.toml`.
 - Run: `./gradlew testDebugUnitTest` (one class: `--tests 'app.peekowl.SomeTest'`),
   `./gradlew connectedDebugAndroidTest` for device tests. The latter installs on the connected phone and

@@ -30,7 +30,7 @@ Run from the repository root. Versions are in `gradle/libs.versions.toml`.
 | Gate | Command |
 |------|---------|
 | compile and lint | `./gradlew assembleDebug lintDebug` |
-| test | none yet |
+| test | `./gradlew testDebugUnitTest` (JVM unit tests) |
 
 Expected lint warnings: a newer Gradle exists, `fullBackupContent` is not set, and two on
 `resizeableActivity="false"` of `LockActivity`, kept on purpose so the PIN screen cannot become a window.
@@ -76,7 +76,7 @@ Android's own "clear data" and uninstall still remove photos; the app cannot pre
 | AI attribution in commits and PRs | none |
 | Issue tracker and key | none |
 | Testing policy | `on-request` |
-| Test placement | `app/src/test/kotlin/`, `app/src/androidTest/kotlin/` (not created yet) |
+| Test placement | `app/src/test/kotlin/` (JUnit 4), `app/src/androidTest/kotlin/` (not created yet) |
 | Coverage checker | none |
 | Versioning | SemVer in `app/build.gradle.kts`, bumped by hand |
 | Reports and plans | `docs/audits/` · `docs/plans/` |

@@ -54,4 +54,5 @@ dependencies {
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
     ksp(libs.room.compiler)
+    testImplementation(libs.junit)
 }
