@@ -1,0 +1,156 @@
+package app.peekowl.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import app.peekowl.R
+import app.peekowl.data.Mode
+import app.peekowl.data.Photos
+import app.peekowl.data.Settings
+import app.peekowl.data.UnlockDatabase
+import app.peekowl.data.UnlockEvent
+import app.peekowl.monitor.PhotoGuard
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.launch
+
+/** Photo mode after an unlock: takes the front camera picture and asks for the app's PIN. */
+class LockActivity : ComponentActivity() {
+    private var rehearsal by mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        setContent { PeekOwlTheme { LockScreen() } }
+        handle(intent, takePhoto = savedInstanceState == null)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent, takePhoto = true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PhotoGuard.onShown()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!rehearsal && !isFinishing && !isChangingConfigurations) PhotoGuard.onLeft(this)
+    }
+
+    private fun handle(intent: Intent, takePhoto: Boolean) {
+        rehearsal = intent.getBooleanExtra(EXTRA_REHEARSAL, false)
+        val at = intent.getLongExtra(EXTRA_AT, 0)
+        if (takePhoto && at != 0L && PhotoGuard.hasCamera(this)) capture(at)
+    }
+
+    private fun capture(at: Long) {
+        val isRehearsal = rehearsal
+        lifecycleScope.launch {
+            try {
+                Photos.prepare(this@LockActivity)
+                val provider = ProcessCameraProvider.awaitInstance(this@LockActivity)
+                val photo = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                // There is no preview, so a few frames are consumed first to let exposure settle.
+                val warmUp = ImageAnalysis.Builder().build()
+                var frames = 0
+                warmUp.setAnalyzer(mainExecutor) { frame ->
+                    frame.close()
+                    if (++frames == WARM_UP_FRAMES) save(photo, provider, at, isRehearsal)
+                }
+                provider.unbindAll()
+                provider.bindToLifecycle(this@LockActivity, CameraSelector.DEFAULT_FRONT_CAMERA, photo, warmUp)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onCameraError(error)
+            }
+        }
+    }
+
+    private fun save(photo: ImageCapture, provider: ProcessCameraProvider, at: Long, isRehearsal: Boolean) {
+        val options = ImageCapture.OutputFileOptions.Builder(Photos.file(this, at)).build()
+        photo.takePicture(
+            options,
+            mainExecutor,
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(results: ImageCapture.OutputFileResults) {
+                    provider.unbindAll()
+                    // A real unlock is already logged by the service; a rehearsal logs itself.
+                    if (isRehearsal) {
+                        val events = UnlockDatabase.get(this@LockActivity).events()
+                        lifecycleScope.launch { events.add(UnlockEvent(at = at, mode = Mode.PHOTO.name)) }
+                    }
+                }
+
+                override fun onError(error: ImageCaptureException) {
+                    provider.unbindAll()
+                    onCameraError(error)
+                }
+            },
+        )
+    }
+
+    private fun onCameraError(error: Exception) {
+        Log.w("PeekOwl", "Photo not taken", error)
+        if (rehearsal) Toast.makeText(this, R.string.camera_failed, Toast.LENGTH_LONG).show()
+    }
+
+    @Composable
+    private fun LockScreen() {
+        BackHandler { if (rehearsal) finishAndRemoveTask() }
+
+        EnterPinScreen(
+            hint = stringResource(R.string.pin_enter_hint),
+            footer = stringResource(if (rehearsal) R.string.cancel else R.string.emergency_call),
+            onFooter = { if (rehearsal) finishAndRemoveTask() else callEmergency() },
+            onCorrect = {
+                Settings(this).locked = false
+                finishAndRemoveTask()
+            },
+        )
+    }
+
+    private fun callEmergency() {
+        PhotoGuard.allowEmergencyCall()
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, "tel:112".toUri()))
+        } catch (error: ActivityNotFoundException) {
+            Log.w("PeekOwl", "No dialer", error)
+        }
+    }
+
+    companion object {
+        const val EXTRA_AT = "at"
+        const val EXTRA_REHEARSAL = "rehearsal"
+        private const val WARM_UP_FRAMES = 12
+    }
+}

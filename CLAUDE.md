@@ -1,0 +1,111 @@
+# AI Agent Instructions
+
+Guidance for AI coding agents in this repository. **Talk to the user in Ukrainian.**
+
+## Project
+
+PeekOwl is an Android app that reacts to the phone being unlocked. Modes: silent (log the unlock time),
+alarm (sound), photo (front-camera shot of whoever unlocked, then the app's own PIN screen). For the
+owner's personal use first, possibly Google Play later. What matters most: protection that does not stop
+silently, privacy of the photos, and never locking the owner or a call out.
+
+| | |
+|---|---|
+| Language | Kotlin 2.5 (Python for the Blender art scripts) |
+| Frameworks | Jetpack Compose + Material 3, Room 3, CameraX, coroutines |
+| Platform | `minSdk` 29, `targetSdk` 37; `applicationId` `app.peekowl` (fixed after a Play release) |
+| Repository shape | one Gradle module, `app/` |
+
+## Commands
+
+Run from the repository root. Versions are in `gradle/libs.versions.toml`.
+
+| Command | Purpose |
+|---------|---------|
+| `./gradlew assembleDebug` | Debug APK in `app/build/outputs/apk/debug/` |
+| `adb install -r app/build/outputs/apk/debug/app-debug.apk` | Run on the phone (`docs/android.md`) |
+
+**Gates** — there is no CI; these run locally.
+
+| Gate | Command |
+|------|---------|
+| compile and lint | `./gradlew assembleDebug lintDebug` |
+| test | none yet |
+
+Two lint warnings predate any change: a newer Gradle exists, and `fullBackupContent` is not set.
+
+## Architecture
+
+```
+app/src/main/kotlin/app/peekowl/
+  data/      Settings (preferences, PIN, lock state), UnlockDatabase (log), Photos (files)
+  monitor/   MonitorService (hears unlocks), BootReceiver, PhotoGuard (shows and restores the PIN screen), Siren
+  ui/        MainActivity (screens), LockActivity (photo + PIN), composables, Theme
+app/src/main/res/   strings (en, uk), icons, owl images, Manrope
+design/owl/         Blender scripts and renders
+docs/               design.md, android.md
+```
+
+**Invariants**
+
+- **Only the owner deletes photos, by entering the app PIN** (one photo, or "clear log" while any photo
+  exists). The user's rule. Reference: `ui/MainActivity.kt`.
+- **Five wrong PINs pause entry for 30 s**, across app and phone restarts. `data/Settings.kt`.
+- **The PIN screen never covers a call and keeps "Emergency call".** `monitor/PhotoGuard.kt`.
+- **The camera is used only from a visible activity.** `ui/LockActivity.kt`.
+- **The service is started from the visible app**, or Android 17 mutes the alarm. `ui/MainActivity.kt`.
+- **Photos never leave private storage by themselves**; only an explicit share. `data/Photos.kt`.
+
+Android's own "clear data" and uninstall still remove photos; the app cannot prevent that.
+
+## Workflow settings
+
+| Setting | Value |
+|---------|-------|
+| Default branch | `main` |
+| Remote | `origin` (`appstead/peekowl`, private) |
+| Protected branches | `main` |
+| Branch names | `feat/<short-name>`, `fix/<short-name>` |
+| Commit format | Conventional Commits — `type: summary`; types `feat` `fix` `refactor` `perf` `test` `docs` `build` `ci` `chore` |
+| AI attribution in commits and PRs | none |
+| Issue tracker and key | none |
+| Testing policy | `on-request` |
+| Test placement | `app/src/test/kotlin/`, `app/src/androidTest/kotlin/` (not created yet) |
+| Coverage checker | none |
+| Versioning | SemVer in `app/build.gradle.kts`, bumped by hand |
+| Reports and plans | `docs/audits/` · `docs/plans/` |
+| Human language | English for code, comments, logs, commits and PRs; user-facing text in `res/values*/strings.xml` |
+
+## Rules
+
+`.claude/rules/*.md`
+
+| Rule | Loaded | Covers |
+|------|--------|--------|
+| `ai-rules.md` | always | Priority, how to work, safety, reporting, language, time, performance, testing policy |
+| `principles.md` | always | SOLID, KISS, DRY, YAGNI, Kotlin and Compose idioms |
+| `refactoring.md` | always | Never mix refactor and feature |
+| `git.md` | always | Commits, branches, history safety |
+| `android.md` | Kotlin, resources | UI, navigation, background behaviour, storage |
+| `comments.md` | Kotlin, resources, art scripts | Why-only comments |
+| `errors.md` | Kotlin, resources | Errors, coroutines, platform failures |
+| `security.md` | Kotlin, manifest, Gradle | Components, data, permissions, lock-out safety |
+| `testing.md` | test files | Test quality bar |
+| `versioning.md` | `app/build.gradle.kts` | `versionName`, `versionCode`, migrations |
+
+Personal preferences (gitignored, optional):
+@AI_PERSONAL_RULES.local.md
+
+## Skills and shorthands
+
+| Shorthand | Skill | Does |
+|-----------|-------|------|
+| `sbc` | `switch-branch-commit` | Move uncommitted work onto a new branch and commit it |
+| `rmc` | `resolve-merge-conflicts` | Resolve conflicts keeping both intents, run the gates |
+| `dmmb` | `delete-merged-branches` | Find merged branches; delete after confirmation |
+| `ca [path]` | `code-audit` | Read-only audit → cards in `docs/audits/` |
+| `wt` | `write-tests` | Tests the branch is missing — plan first |
+| `kit` | `init-kit` | Re-check this file against the repository |
+| `tp <task>` · `tpmd <task>` | `task-plan` | Implementation plan, in chat or in `docs/plans/` |
+| `fix <bug>` | `bug-fix` | Reproduce → root cause → minimal fix → verify |
+| — | `large-refactoring` | Multi-step refactor |
