@@ -91,27 +91,24 @@ class Settings(context: Context) {
         }
     }
 
-    /** How long PIN entry stays blocked after too many wrong attempts; 0 when it is open. */
-    fun pinPauseLeft(): Long =
-        // Clamped, so moving the clock back cannot stretch the pause.
-        (prefs.getLong("pin_paused_until", 0) - System.currentTimeMillis()).coerceIn(0, PIN_PAUSE_MS)
-
-    /**
-     * Counts wrong attempts. Stored, so restarting the app or the phone does not reset them.
-     * The attempt is counted inside the block, so cancelling the caller cannot skip it.
-     */
-    suspend fun checkPin(pin: String): Boolean = withContext(Dispatchers.Default) {
-        if (pinPauseLeft() > 0) return@withContext false
-        val correct = matches(pin)
-        val failures = if (correct) 0 else prefs.getInt("pin_failures", 0) + 1
-        prefs.edit {
-            if (failures >= PIN_ATTEMPTS) {
-                putLong("pin_paused_until", System.currentTimeMillis() + PIN_PAUSE_MS)
-                remove("pin_failures")
-            } else {
-                putInt("pin_failures", failures)
-            }
+    /** Stored, so restarting the app or the phone does not reset them. */
+    private var attempts: PinAttempts
+        get() = PinAttempts(prefs.getInt("pin_failures", 0), prefs.getLong("pin_paused_until", 0))
+        set(value) = prefs.edit {
+            putInt("pin_failures", value.failures)
+            putLong("pin_paused_until", value.pausedUntil)
         }
+
+    /** How long PIN entry stays blocked after too many wrong attempts; 0 when it is open. */
+    fun pinPauseLeft(): Long = attempts.pauseLeft(System.currentTimeMillis())
+
+    /** The attempt is counted inside the block, so cancelling the caller cannot skip it. */
+    suspend fun checkPin(pin: String): Boolean = withContext(Dispatchers.Default) {
+        val now = System.currentTimeMillis()
+        val current = attempts
+        if (current.pauseLeft(now) > 0) return@withContext false
+        val correct = matches(pin)
+        attempts = current.after(correct, now)
         correct
     }
 
@@ -124,11 +121,6 @@ class Settings(context: Context) {
     private fun hash(pin: String, salt: ByteArray): ByteArray = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         .generateSecret(PBEKeySpec(pin.toCharArray(), salt, 10_000, 256))
         .encoded
-
-    private companion object {
-        const val PIN_ATTEMPTS = 5
-        const val PIN_PAUSE_MS = 30_000L
-    }
 }
 
 /** Start included, end excluded; a window may cross midnight, and equal ends mean the whole day. */

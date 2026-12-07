@@ -188,10 +188,9 @@ private fun PeekOwlApp() {
             Screen.JOURNAL -> JournalScreen(
                 events = events,
                 onBack = ::back,
-                // A log without photos is cleared at once; photos need the PIN.
                 onClear = {
                     scope.launch {
-                        if (Photos.times(context).isEmpty()) dao.clear() else screen = Screen.CONFIRM_CLEAR
+                        if (Photos.clearNeedsPin(context)) screen = Screen.CONFIRM_CLEAR else dao.clear()
                     }
                 },
                 onOpenPhoto = ::openPhoto,
