@@ -4,9 +4,13 @@ Test device: Galaxy S25+ (SM-S936B), Android 17. No emulator system image is ins
 
 ## Platform facts
 
+- No API tells which finger unlocked the phone or passed `BiometricPrompt` (checked 2026-12-07).
 - Background audio is silently muted unless the foreground service was started while the app was
   visible: https://developer.android.com/about/versions/17/changes/bg-audio
 - The camera must be used from a visible activity.
+- A call ringing silently or on vibrate usually leaves `AudioManager.mode` at normal (AOSP Telecom,
+  checked 2026-12-07). `PhotoGuard` also asks `TelecomManager.isInCall`, which needs the optional
+  `READ_PHONE_STATE`.
 - With "display over other apps", the service can open `LockActivity` on unlock (seen in logcat,
   2026-12-07).
 
@@ -14,11 +18,18 @@ Test device: Galaxy S25+ (SM-S936B), Android 17. No emulator system image is ins
 
 Home screen, photo rehearsal, PIN screen after a real unlock, deleting a photo with the PIN.
 
+Reported by the owner as working (2026-12-07): unlocking during a call with a sounding, vibrating and
+silent ringer shows the PIN screen and takes the photo only after the call ends.
+
 ## Not verified yet
 
+- Delayed alarm (countdown screen, cancel, screen switched off), chosen sound, schedule, quick settings tile,
+  fingerprint (also after enrolling a new finger), "since your last visit".
+- Language switch in settings, including the notification text after changing it.
+- App entry PIN (also after settings, share and rehearsal trips), changing the PIN, owner pause, health card.
 - PIN screen coming back after Home: the user reported the test passed, but logcat showed no relaunch.
 - Alarm sound, and sound after reboot and reopening the app.
-- Emergency call and incoming calls over the PIN screen; the 30 s pause after five wrong PINs.
+- Emergency call from the PIN screen; the 30 s pause after five wrong PINs.
 
 ## Working with the phone
 

@@ -20,6 +20,7 @@ import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
 import app.peekowl.data.UnlockEvent
+import app.peekowl.ui.AppLock
 import app.peekowl.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,6 @@ import kotlinx.coroutines.launch
 class MonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var settings: Settings
-    private lateinit var siren: Siren
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -46,8 +46,8 @@ class MonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         settings = Settings(this)
-        siren = Siren(this)
         // Exported because SystemUI sends this protected broadcast from outside the system UID.
         ContextCompat.registerReceiver(
             this,
@@ -69,20 +69,32 @@ class MonitorService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         unregisterReceiver(unlockReceiver)
-        siren.stop()
+        Alarm.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun onUnlock() {
-        val mode = settings.mode
+        AppLock.close()
+        // Outside the schedule, or just after the owner entered the PIN, the unlock is only recorded.
+        val quiet = !settings.isScheduledNow() || PhotoGuard.ownerPauseLeft() > 0
+        val mode = if (quiet) Mode.SILENT else settings.mode
         val now = System.currentTimeMillis()
-        if (mode == Mode.SIGNAL) siren.play()
+        if (mode == Mode.SIGNAL) soundAlarm()
         if (mode == Mode.PHOTO && PhotoGuard.isReady(this)) PhotoGuard.lock(this, now)
         val event = UnlockEvent(at = now, mode = mode.name)
         scope.launch { UnlockDatabase.get(this@MonitorService).events().add(event) }
+    }
+
+    private fun soundAlarm() {
+        // Without a way to ask for the PIN there is nothing to wait for; a call is never covered.
+        val canCancel = PhotoGuard.canAskForPin(this) && !PhotoGuard.isInCall(this)
+        val delay = if (canCancel) settings.sirenDelaySeconds else 0
+        Alarm.trigger(this, delay)
+        if (delay > 0) PhotoGuard.showCountdown(this)
     }
 
     private fun notification(restricted: Boolean): Notification {
@@ -117,6 +129,9 @@ class MonitorService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val EXTRA_RESTRICTED = "restricted"
 
+        var isRunning = false
+            private set
+
         fun start(context: Context, restricted: Boolean = false) {
             val intent = Intent(context, MonitorService::class.java).putExtra(EXTRA_RESTRICTED, restricted)
             ContextCompat.startForegroundService(context, intent)
@@ -124,6 +139,11 @@ class MonitorService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, MonitorService::class.java))
+        }
+
+        fun setProtection(context: Context, on: Boolean) {
+            Settings(context).enabled = on
+            if (on) start(context) else stop(context)
         }
     }
 }

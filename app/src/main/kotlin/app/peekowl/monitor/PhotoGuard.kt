@@ -11,6 +11,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings as SystemSettings
+import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import app.peekowl.data.Settings
 import app.peekowl.ui.LockActivity
@@ -18,7 +19,8 @@ import app.peekowl.ui.LockActivity
 /**
  * Opens the PIN screen of photo mode and puts it back when someone leaves it.
  *
- * It never covers a ringing or ongoing call, and stays away for a while after "Emergency call".
+ * It waits for the end of a call, and stays away for a while after "Emergency call". Without the optional
+ * phone permission, a call ringing without sound goes unnoticed.
  * Starting an activity from the background relies on the "display over other apps" permission.
  */
 object PhotoGuard {
@@ -28,26 +30,69 @@ object PhotoGuard {
 
     private val handler = Handler(Looper.getMainLooper())
     private var quietUntil = 0L
+
+    // In memory on purpose: a restarted process or phone starts without the pause.
+    private var ownerUntil = 0L
     private var pending: Runnable? = null
 
     fun hasCamera(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-    fun isReady(context: Context) =
-        hasCamera(context) && SystemSettings.canDrawOverlays(context) && Settings(context).hasPin
+    fun isReady(context: Context) = hasCamera(context) && canAskForPin(context)
+
+    /** Whether a PIN screen can be opened from the background. */
+    fun canAskForPin(context: Context) = SystemSettings.canDrawOverlays(context) && Settings(context).hasPin
+
+    fun seesCalls(context: Context) =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** The audio mode covers calls in other apps; Telecom also knows a call that rings silently. */
+    fun isInCall(context: Context): Boolean {
+        if (context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL) return true
+        // Checked here rather than through seesCalls, so that lint can follow it.
+        val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE)
+        if (permission != PackageManager.PERMISSION_GRANTED) return false
+        return context.getSystemService(TelecomManager::class.java)?.isInCall == true
+    }
 
     /** [at] names the photo to take; 0 shows the screen without taking one. */
     fun lock(context: Context, at: Long) {
         Settings(context).locked = true
         quietUntil = 0
-        show(context, at, rehearsal = false)
+        onShown() // drops a wait left over from an earlier lock
+        // Unlocked during a call: the screen and its photo follow when the call ends.
+        if (isInCall(context)) {
+            showWhenFree(context, at, CALL_RECHECK_MS)
+        } else {
+            show(context, at, rehearsal = false)
+        }
     }
 
     /** The whole sequence with a "Cancel" button and nothing to get stuck in. */
     fun rehearse(context: Context) = show(context, System.currentTimeMillis(), rehearsal = true)
 
+    /** The screen that can cancel a delayed alarm. It does not lock: leaving it changes nothing. */
+    fun showCountdown(context: Context) {
+        context.startActivity(
+            Intent(context, LockActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(LockActivity.EXTRA_COUNTDOWN, true),
+        )
+    }
+
     fun allowEmergencyCall() {
         quietUntil = SystemClock.elapsedRealtime() + EMERGENCY_GRACE_MS
+    }
+
+    fun startOwnerPause(context: Context) {
+        ownerUntil = SystemClock.elapsedRealtime() + Settings(context).ownerPauseMinutes * 60_000L
+    }
+
+    fun ownerPauseLeft(): Long = (ownerUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+
+    fun endOwnerPause() {
+        ownerUntil = 0
     }
 
     fun onShown() {
@@ -55,7 +100,9 @@ object PhotoGuard {
         pending = null
     }
 
-    fun onLeft(context: Context) {
+    fun onLeft(context: Context) = showWhenFree(context, at = 0, delayMs = RETURN_DELAY_MS)
+
+    private fun showWhenFree(context: Context, at: Long, delayMs: Long) {
         onShown()
         val app = context.applicationContext
         val task = object : Runnable {
@@ -64,17 +111,17 @@ object PhotoGuard {
                 // With the screen off or the keyguard up, the next unlock locks again.
                 if (!app.getSystemService(PowerManager::class.java).isInteractive) return
                 if (app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
-                val inCall = app.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
+                val inCall = isInCall(app)
                 val wait = quietUntil - SystemClock.elapsedRealtime()
                 when {
                     inCall -> handler.postDelayed(this, CALL_RECHECK_MS)
                     wait > 0 -> handler.postDelayed(this, wait)
-                    else -> show(app, at = 0, rehearsal = false)
+                    else -> show(app, at, rehearsal = false)
                 }
             }
         }
         pending = task
-        handler.postDelayed(task, RETURN_DELAY_MS)
+        handler.postDelayed(task, delayMs)
     }
 
     private fun show(context: Context, at: Long, rehearsal: Boolean) {

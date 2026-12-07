@@ -67,6 +67,7 @@ fun PhotoScreen(at: Long, onBack: () -> Unit, onDelete: () -> Unit, contentPaddi
                         .putExtra(Intent.EXTRA_STREAM, uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     send.clipData = ClipData.newRawUri(null, uri)
+                    AppLock.expectReturn()
                     context.startActivity(Intent.createChooser(send, null))
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = OwlColors.Raised, contentColor = OwlColors.Primary),

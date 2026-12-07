@@ -1,15 +1,19 @@
 package app.peekowl.ui
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,13 +22,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.peekowl.R
 import app.peekowl.data.Mode
 import app.peekowl.data.Photos
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
+import app.peekowl.monitor.Health
 import app.peekowl.monitor.MonitorService
+import app.peekowl.monitor.ProtectionTile
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -35,7 +42,20 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        // The recents thumbnail would show photos without the PIN.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        if (Settings(this).enabled && !MonitorService.isRunning) Health.foundStopped = true
         setContent { PeekOwlTheme { PeekOwlApp() } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLock.onReturned()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AppLock.onLeft()
     }
 
     override fun onResume() {
@@ -45,23 +65,32 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { HOME, JOURNAL, PHOTO, PHOTO_SETUP, CREATE_PIN, CONFIRM_DELETE_PHOTO, CONFIRM_CLEAR }
+/** What happened since the app was last opened. */
+data class Summary(val unlocks: Int, val photos: Int)
+
+private enum class Screen {
+    HOME, JOURNAL, PHOTO, PHOTO_SETUP, CREATE_PIN, CONFIRM_DELETE_PHOTO, CONFIRM_CLEAR, SETTINGS, CURRENT_PIN, NEW_PIN
+}
 
 @Composable
 private fun PeekOwlApp() {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val dao = remember { UnlockDatabase.get(context).events() }
     val events by remember { dao.latest() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var photoAt by rememberSaveable { mutableLongStateOf(0L) }
     var photoFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var missedUnlocks by rememberSaveable { mutableIntStateOf(0) }
+    var missedPhotos by rememberSaveable { mutableIntStateOf(0) }
 
     fun back() {
         screen = when (screen) {
             Screen.PHOTO -> photoFrom
             Screen.CONFIRM_DELETE_PHOTO -> Screen.PHOTO
             Screen.CONFIRM_CLEAR -> Screen.JOURNAL
+            Screen.CURRENT_PIN, Screen.NEW_PIN -> Screen.SETTINGS
             else -> Screen.HOME
         }
     }
@@ -79,15 +108,59 @@ private fun PeekOwlApp() {
         screen = Screen.HOME
     }
 
+    // With a PIN set, nothing in the app is reachable without it.
+    if (!AppLock.isOpen && Settings(context).hasPin) {
+        EnterPinScreen(
+            allowFingerprint = true,
+            hint = stringResource(R.string.pin_confirm_open),
+            footer = stringResource(R.string.close),
+            onFooter = { activity?.finish() },
+            onCorrect = {
+                // The summary belongs to one visit; this one counts afresh.
+                missedUnlocks = 0
+                missedPhotos = 0
+                Settings(context).locked = false
+                AppLock.open()
+            },
+        )
+        return
+    }
+
+    LaunchedEffect(Unit) {
+        val settings = Settings(context)
+        val since = settings.lastSeenAt
+        settings.lastSeenAt = System.currentTimeMillis()
+        if (since == 0L) return@LaunchedEffect
+        val unlocks = dao.countSince(since)
+        val photos = Photos.times(context).count { it > since }
+        // A single unlock without a photo is the one that brought the owner here.
+        if (unlocks > 1 || photos > 0) {
+            missedUnlocks = unlocks
+            missedPhotos = photos
+        }
+    }
+    // The tile toggles on the home screen.
+    LifecycleResumeEffect(Unit) {
+        if (ProtectionTile.hasToggleRequest()) screen = Screen.HOME
+        onPauseOrDispose { }
+    }
+
     BackHandler(enabled = screen != Screen.HOME) { back() }
 
     Scaffold { insets ->
         when (screen) {
             Screen.HOME -> HomeScreen(
                 events = events,
+                summary = if (missedUnlocks > 0 || missedPhotos > 0) Summary(missedUnlocks, missedPhotos) else null,
+                onDismissSummary = {
+                    missedUnlocks = 0
+                    missedPhotos = 0
+                },
                 onOpenJournal = { screen = Screen.JOURNAL },
                 onOpenPhoto = ::openPhoto,
                 onSetUpPhoto = { screen = Screen.PHOTO_SETUP },
+                onOpenSettings = { screen = Screen.SETTINGS },
+                onSetPin = { screen = Screen.NEW_PIN },
                 contentPadding = insets,
             )
             Screen.JOURNAL -> JournalScreen(
@@ -136,7 +209,31 @@ private fun PeekOwlApp() {
                 onNext = { if (Settings(context).hasPin) enablePhotoMode() else screen = Screen.CREATE_PIN },
                 contentPadding = insets,
             )
-            Screen.CREATE_PIN -> CreatePinScreen(onDone = ::enablePhotoMode, onCancel = ::back)
+            Screen.CREATE_PIN -> CreatePinScreen(
+                onDone = {
+                    AppLock.open()
+                    enablePhotoMode()
+                },
+                onCancel = ::back,
+            )
+            Screen.SETTINGS -> SettingsScreen(
+                onBack = ::back,
+                onSetPin = { screen = if (Settings(context).hasPin) Screen.CURRENT_PIN else Screen.NEW_PIN },
+                contentPadding = insets,
+            )
+            Screen.CURRENT_PIN -> EnterPinScreen(
+                hint = stringResource(R.string.pin_confirm_change),
+                footer = stringResource(R.string.cancel),
+                onFooter = ::back,
+                onCorrect = { screen = Screen.NEW_PIN },
+            )
+            Screen.NEW_PIN -> CreatePinScreen(
+                onDone = {
+                    AppLock.open()
+                    screen = Screen.SETTINGS
+                },
+                onCancel = ::back,
+            )
         }
     }
 }
