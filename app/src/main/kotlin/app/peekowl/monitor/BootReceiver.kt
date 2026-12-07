@@ -15,6 +15,6 @@ class BootReceiver : BroadcastReceiver() {
         MonitorService.start(context, restricted = true)
         // Restarting the phone must not be a way past the PIN screen.
         val stillLocked = settings.mode == Mode.PHOTO && settings.locked
-        if (stillLocked && PhotoGuard.isReady(context)) PhotoGuard.lock(context, at = 0)
+        if (stillLocked && PhotoGuard.canAskForPin(context)) PhotoGuard.lock(context, at = 0)
     }
 }

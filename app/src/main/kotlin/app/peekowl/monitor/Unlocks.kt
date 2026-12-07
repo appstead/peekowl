@@ -16,7 +16,8 @@ object Unlocks {
         val quiet = !settings.isScheduledNow() || PhotoGuard.ownerPauseLeft() > 0
         val mode = if (quiet) Mode.SILENT else settings.mode
         if (mode == Mode.SIGNAL) soundAlarm(context, settings)
-        if (mode == Mode.PHOTO && PhotoGuard.isReady(context)) PhotoGuard.lock(context, now)
+        // The PIN screen does not need the camera: without it the screen comes, only the photo does not.
+        if (mode == Mode.PHOTO && PhotoGuard.canAskForPin(context)) PhotoGuard.lock(context, now)
         return UnlockEvent(at = now, mode = mode.name)
     }
 
