@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -40,13 +38,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -257,39 +253,20 @@ private fun StatusCard(enabled: Boolean, onToggle: () -> Unit) {
 
 @Composable
 private fun ModeSelector(selected: Mode, onSelect: (Mode) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(OwlColors.Surface, CircleShape)
-            .padding(4.dp)
-            .selectableGroup(),
-    ) {
-        Mode.entries.forEach { mode ->
-            val active = mode == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(CircleShape)
-                    .background(if (active) OwlColors.Cyan else Color.Transparent)
-                    .selectable(selected = active, role = Role.RadioButton, onClick = { onSelect(mode) })
-                    .heightIn(min = 48.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    stringResource(
-                        when (mode) {
-                            Mode.SILENT -> R.string.mode_silent
-                            Mode.SIGNAL -> R.string.mode_signal
-                            Mode.PHOTO -> R.string.mode_photo
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontSize = 15.sp,
-                    color = if (active) OwlColors.Surface else OwlColors.Muted,
-                )
-            }
-        }
-    }
+    SegmentedSelector(
+        options = Mode.entries,
+        selected = selected,
+        label = {
+            stringResource(
+                when (it) {
+                    Mode.SILENT -> R.string.mode_silent
+                    Mode.SIGNAL -> R.string.mode_signal
+                    Mode.PHOTO -> R.string.mode_photo
+                },
+            )
+        },
+        onSelect = onSelect,
+    )
 }
 
 @Composable
