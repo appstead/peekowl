@@ -39,7 +39,7 @@ Two lint warnings predate any change: a newer Gradle exists, and `fullBackupCont
 ```
 app/src/main/kotlin/app/peekowl/
   data/      Settings (preferences, PIN, lock state), UnlockDatabase (log), Photos (files)
-  monitor/   MonitorService (hears unlocks), BootReceiver, PhotoGuard (shows and restores the PIN screen), Siren
+  monitor/   MonitorService (hears unlocks), BootReceiver, PhotoGuard (PIN screen, owner pause), Health, Alarm, Siren, ProtectionTile
   ui/        MainActivity (screens), LockActivity (photo + PIN), composables, Theme
 app/src/main/res/   strings (en, uk), icons, owl images, Manrope
 design/owl/         Blender scripts and renders
@@ -50,6 +50,9 @@ docs/               design.md, android.md
 
 - **Only the owner deletes photos, by entering the app PIN** (one photo, or "clear log" while any photo
   exists). The user's rule. Reference: `ui/MainActivity.kt`.
+- **With a PIN set, the app opens only with it**, and every phone unlock closes it again. `ui/AppLock.kt`.
+- **A fingerprint never replaces the PIN for deleting photos or changing the PIN**: any enrolled finger
+  passes. It is off by default. `ui/Fingerprint.kt`.
 - **Five wrong PINs pause entry for 30 s**, across app and phone restarts. `data/Settings.kt`.
 - **The PIN screen never covers a call and keeps "Emergency call".** `monitor/PhotoGuard.kt`.
 - **The camera is used only from a visible activity.** `ui/LockActivity.kt`.

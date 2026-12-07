@@ -3,12 +3,13 @@ package app.peekowl.data
 import android.content.Context
 import android.util.Base64
 import androidx.core.content.edit
-import java.security.MessageDigest
-import java.security.SecureRandom
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.time.LocalTime
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 enum class Mode { SILENT, SIGNAL, PHOTO }
 
@@ -27,6 +28,52 @@ class Settings(context: Context) {
     var locked: Boolean
         get() = prefs.getBoolean("locked", false)
         set(value) = prefs.edit { putBoolean("locked", value) }
+
+    /** How long photo mode leaves the owner alone after the PIN on the lock screen; 0 turns it off. */
+    var ownerPauseMinutes: Int
+        get() = prefs.getInt("owner_pause_minutes", 5)
+        set(value) = prefs.edit { putInt("owner_pause_minutes", value) }
+
+    /** Seconds between an unlock and the alarm, in which the owner can cancel it; 0 sounds at once. */
+    var sirenDelaySeconds: Int
+        get() = prefs.getInt("siren_delay", 0)
+        set(value) = prefs.edit { putInt("siren_delay", value) }
+
+    var sirenSeconds: Int
+        get() = prefs.getInt("siren_seconds", 3)
+        set(value) = prefs.edit { putInt("siren_seconds", value) }
+
+    /** Uri of the chosen alarm sound; null plays the system default. */
+    var sirenSound: String?
+        get() = prefs.getString("siren_sound", null)
+        set(value) = prefs.edit { putString("siren_sound", value) }
+
+    var scheduleEnabled: Boolean
+        get() = prefs.getBoolean("schedule_enabled", false)
+        set(value) = prefs.edit { putBoolean("schedule_enabled", value) }
+
+    /** Minutes of the day, local time. */
+    var scheduleFrom: Int
+        get() = prefs.getInt("schedule_from", 22 * 60)
+        set(value) = prefs.edit { putInt("schedule_from", value) }
+
+    var scheduleTo: Int
+        get() = prefs.getInt("schedule_to", 7 * 60)
+        set(value) = prefs.edit { putInt("schedule_to", value) }
+
+    /** False outside the schedule, when unlocks are only recorded. */
+    fun isScheduledNow(now: LocalTime = LocalTime.now()): Boolean =
+        !scheduleEnabled || inWindow(now.hour * 60 + now.minute, scheduleFrom, scheduleTo)
+
+    /** Whether a fingerprint may stand in for the PIN where nothing gets deleted or changed. */
+    var fingerprint: Boolean
+        get() = prefs.getBoolean("fingerprint", false)
+        set(value) = prefs.edit { putBoolean("fingerprint", value) }
+
+    /** When the app was last opened, for the summary shown on the next visit. */
+    var lastSeenAt: Long
+        get() = prefs.getLong("last_seen_at", 0)
+        set(value) = prefs.edit { putLong("last_seen_at", value) }
 
     val hasPin: Boolean get() = prefs.contains("pin_hash")
 
@@ -77,4 +124,11 @@ class Settings(context: Context) {
         const val PIN_ATTEMPTS = 5
         const val PIN_PAUSE_MS = 30_000L
     }
+}
+
+/** Start included, end excluded; a window may cross midnight, and equal ends mean the whole day. */
+fun inWindow(minute: Int, from: Int, to: Int): Boolean = when {
+    from == to -> true
+    from < to -> minute in from until to
+    else -> minute >= from || minute < to
 }

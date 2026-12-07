@@ -18,8 +18,11 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
@@ -30,13 +33,16 @@ import app.peekowl.data.Photos
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
 import app.peekowl.data.UnlockEvent
+import app.peekowl.monitor.Alarm
 import app.peekowl.monitor.PhotoGuard
-import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Photo mode after an unlock: takes the front camera picture and asks for the app's PIN. */
 class LockActivity : ComponentActivity() {
     private var rehearsal by mutableStateOf(false)
+    private var countdown by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +50,7 @@ class LockActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        setContent { PeekOwlTheme { LockScreen() } }
+        setContent { PeekOwlTheme { if (countdown) CountdownScreen() else LockScreen() } }
         handle(intent, takePhoto = savedInstanceState == null)
     }
 
@@ -65,6 +71,7 @@ class LockActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent, takePhoto: Boolean) {
+        countdown = intent.getBooleanExtra(EXTRA_COUNTDOWN, false)
         rehearsal = intent.getBooleanExtra(EXTRA_REHEARSAL, false)
         val at = intent.getLongExtra(EXTRA_AT, 0)
         if (takePhoto && at != 0L && PhotoGuard.hasCamera(this)) capture(at)
@@ -129,11 +136,39 @@ class LockActivity : ComponentActivity() {
         BackHandler { if (rehearsal) finishAndRemoveTask() }
 
         EnterPinScreen(
+            allowFingerprint = true,
             hint = stringResource(R.string.pin_enter_hint),
             footer = stringResource(if (rehearsal) R.string.cancel else R.string.emergency_call),
             onFooter = { if (rehearsal) finishAndRemoveTask() else callEmergency() },
             onCorrect = {
                 Settings(this).locked = false
+                if (!rehearsal) PhotoGuard.startOwnerPause(this)
+                finishAndRemoveTask()
+            },
+        )
+    }
+
+    /** A delayed alarm: the PIN or a fingerprint cancels it. Closes by itself when the alarm is over. */
+    @Composable
+    private fun CountdownScreen() {
+        BackHandler { }
+        var seconds by remember { mutableIntStateOf(Alarm.secondsToRing()) }
+        LaunchedEffect(Unit) {
+            while (Alarm.isActive()) {
+                seconds = Alarm.secondsToRing()
+                delay(200)
+            }
+            finishAndRemoveTask()
+        }
+
+        EnterPinScreen(
+            allowFingerprint = true,
+            hint = if (seconds > 0) stringResource(R.string.alarm_in, seconds) else stringResource(R.string.alarm_sounding),
+            footer = stringResource(R.string.emergency_call),
+            onFooter = ::callEmergency,
+            onCorrect = {
+                Alarm.cancel()
+                PhotoGuard.startOwnerPause(this)
                 finishAndRemoveTask()
             },
         )
@@ -151,6 +186,7 @@ class LockActivity : ComponentActivity() {
     companion object {
         const val EXTRA_AT = "at"
         const val EXTRA_REHEARSAL = "rehearsal"
+        const val EXTRA_COUNTDOWN = "countdown"
         private const val WARM_UP_FRAMES = 12
     }
 }

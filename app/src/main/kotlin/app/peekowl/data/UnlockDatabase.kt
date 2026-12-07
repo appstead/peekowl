@@ -31,6 +31,9 @@ interface UnlockDao {
     )
     fun latest(): Flow<List<UnlockEvent>>
 
+    @Query("SELECT COUNT(*) FROM unlock_events WHERE at > :since")
+    suspend fun countSince(since: Long): Int
+
     @Query("DELETE FROM unlock_events")
     suspend fun clear()
 }

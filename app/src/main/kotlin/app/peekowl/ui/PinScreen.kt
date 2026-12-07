@@ -1,5 +1,6 @@
 package app.peekowl.ui
 
+import android.os.CancellationSignal
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,12 +24,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +56,7 @@ import kotlinx.coroutines.launch
 
 const val PIN_LENGTH = 4
 
-/** Keypad shared by the lock screen and PIN creation. */
+/** Keypad shared by every screen that asks for or sets the PIN. */
 @Composable
 fun PinScreen(
     title: String,
@@ -64,6 +68,7 @@ fun PinScreen(
     onDigit: (Char) -> Unit,
     onDelete: () -> Unit,
     keysEnabled: Boolean = true,
+    onFingerprint: (() -> Unit)? = null,
 ) {
     // LockActivity has no Scaffold above, so the text colour must come from here.
     Surface(color = OwlColors.Background, contentColor = OwlColors.Primary, modifier = Modifier.fillMaxSize()) {
@@ -102,7 +107,12 @@ fun PinScreen(
                 Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                     row.forEach { key ->
                         when (key) {
-                            ' ' -> Spacer(Modifier.size(76.dp))
+                            ' ' -> if (onFingerprint == null) {
+                                Spacer(Modifier.size(76.dp))
+                            } else {
+                                val label = stringResource(R.string.use_fingerprint)
+                                Key("☝", Color.Transparent, Modifier.semantics { contentDescription = label }, true, onFingerprint)
+                            }
                             '<' -> {
                                 val label = stringResource(R.string.pin_delete)
                                 Key("⌫", Color.Transparent, Modifier.semantics { contentDescription = label }, keysEnabled, onDelete)
@@ -117,9 +127,15 @@ fun PinScreen(
     }
 }
 
-/** Asks for the existing PIN: after an unlock, and before anything that removes a photo. */
+/** Asks for the existing PIN: after an unlock, to open the app, and before deleting or changing it. */
 @Composable
-fun EnterPinScreen(hint: String, footer: String, onFooter: () -> Unit, onCorrect: () -> Unit) {
+fun EnterPinScreen(
+    hint: String,
+    footer: String,
+    onFooter: () -> Unit,
+    onCorrect: () -> Unit,
+    allowFingerprint: Boolean = false,
+) {
     val context = LocalContext.current
     val settings = remember { Settings(context) }
     var pin by remember { mutableStateOf("") }
@@ -127,6 +143,18 @@ fun EnterPinScreen(hint: String, footer: String, onFooter: () -> Unit, onCorrect
     var pauseLeft by remember { mutableLongStateOf(settings.pinPauseLeft()) }
     val paused = pauseLeft > 0
     val scope = rememberCoroutineScope()
+
+    var fingerprint by remember {
+        mutableStateOf(allowFingerprint && settings.fingerprint && Fingerprint.isAvailable(context))
+    }
+    var fingerprintRequest by remember { mutableIntStateOf(0) }
+    val confirmed by rememberUpdatedState(onCorrect)
+    DisposableEffect(fingerprintRequest) {
+        val cancel = CancellationSignal()
+        // The prompt opens by itself once; the key opens it again.
+        if (fingerprint) fingerprint = Fingerprint.ask(context, cancel) { confirmed() }
+        onDispose { cancel.cancel() }
+    }
 
     LaunchedEffect(paused) {
         while (pauseLeft > 0) {
@@ -173,6 +201,7 @@ fun EnterPinScreen(hint: String, footer: String, onFooter: () -> Unit, onCorrect
         },
         onDelete = { if (pin.length < PIN_LENGTH) pin = pin.dropLast(1) },
         keysEnabled = !paused,
+        onFingerprint = if (fingerprint) ({ fingerprintRequest++ }) else null,
     )
 }
 

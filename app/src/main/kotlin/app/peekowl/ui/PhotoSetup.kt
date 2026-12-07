@@ -58,8 +58,12 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
     }
 
     val packageUri = "package:${context.packageName}".toUri()
-    fun openAppSettings() =
-        context.startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+    fun openSystemScreen(action: String) {
+        AppLock.expectReturn()
+        context.startActivity(Intent(action, packageUri))
+    }
+
+    fun openAppSettings() = openSystemScreen(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS)
 
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         revision++
@@ -99,7 +103,7 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
             askCamera.launch(Manifest.permission.CAMERA)
         }
         PermissionCard(R.string.perm_overlay, R.string.perm_overlay_hint, state.overlay) {
-            context.startActivity(Intent(SystemSettings.ACTION_MANAGE_OVERLAY_PERMISSION, packageUri))
+            openSystemScreen(SystemSettings.ACTION_MANAGE_OVERLAY_PERMISSION)
         }
         PermissionCard(R.string.perm_notifications, R.string.perm_notifications_hint, state.notifications) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -28,13 +28,21 @@ object PhotoGuard {
 
     private val handler = Handler(Looper.getMainLooper())
     private var quietUntil = 0L
+
+    // In memory on purpose: a restarted process or phone starts without the pause.
+    private var ownerUntil = 0L
     private var pending: Runnable? = null
 
     fun hasCamera(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-    fun isReady(context: Context) =
-        hasCamera(context) && SystemSettings.canDrawOverlays(context) && Settings(context).hasPin
+    fun isReady(context: Context) = hasCamera(context) && canAskForPin(context)
+
+    /** Whether a PIN screen can be opened from the background. */
+    fun canAskForPin(context: Context) = SystemSettings.canDrawOverlays(context) && Settings(context).hasPin
+
+    fun isInCall(context: Context) =
+        context.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
 
     /** [at] names the photo to take; 0 shows the screen without taking one. */
     fun lock(context: Context, at: Long) {
@@ -46,8 +54,27 @@ object PhotoGuard {
     /** The whole sequence with a "Cancel" button and nothing to get stuck in. */
     fun rehearse(context: Context) = show(context, System.currentTimeMillis(), rehearsal = true)
 
+    /** The screen that can cancel a delayed alarm. It does not lock: leaving it changes nothing. */
+    fun showCountdown(context: Context) {
+        context.startActivity(
+            Intent(context, LockActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(LockActivity.EXTRA_COUNTDOWN, true),
+        )
+    }
+
     fun allowEmergencyCall() {
         quietUntil = SystemClock.elapsedRealtime() + EMERGENCY_GRACE_MS
+    }
+
+    fun startOwnerPause(context: Context) {
+        ownerUntil = SystemClock.elapsedRealtime() + Settings(context).ownerPauseMinutes * 60_000L
+    }
+
+    fun ownerPauseLeft(): Long = (ownerUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+
+    fun endOwnerPause() {
+        ownerUntil = 0
     }
 
     fun onShown() {
@@ -64,7 +91,7 @@ object PhotoGuard {
                 // With the screen off or the keyguard up, the next unlock locks again.
                 if (!app.getSystemService(PowerManager::class.java).isInteractive) return
                 if (app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
-                val inCall = app.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
+                val inCall = isInCall(app)
                 val wait = quietUntil - SystemClock.elapsedRealtime()
                 when {
                     inCall -> handler.postDelayed(this, CALL_RECHECK_MS)
