@@ -120,4 +120,8 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="language">Language</string>
+    <string name="language_system">System</string>
+    <string name="language_uk" translatable="false">Українська</string>
+    <string name="language_en" translatable="false">English</string>
 </resources>

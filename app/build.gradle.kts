@@ -26,6 +26,11 @@ android {
         }
     }
 
+    androidResources {
+        // Lists the translated languages for the per-app language setting.
+        generateLocaleConfig = true
+    }
+
     buildFeatures {
         compose = true
     }

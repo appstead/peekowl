@@ -19,6 +19,7 @@ Home screen, photo rehearsal, PIN screen after a real unlock, deleting a photo w
 
 - Delayed alarm (countdown screen, cancel, screen switched off), chosen sound, schedule, quick settings tile,
   fingerprint (also after enrolling a new finger), "since your last visit".
+- Language switch in settings, including the notification text after changing it.
 - App entry PIN (also after settings, share and rehearsal trips), changing the PIN, owner pause, health card.
 - PIN screen coming back after Home: the user reported the test passed, but logcat showed no relaunch.
 - Alarm sound, and sound after reboot and reopening the app.

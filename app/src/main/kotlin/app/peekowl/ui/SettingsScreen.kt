@@ -1,14 +1,18 @@
 package app.peekowl.ui
 
 import android.app.Activity
+import android.app.LocaleManager
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
+import android.os.LocaleList
 import android.provider.Settings as SystemSettings
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -107,7 +111,34 @@ fun SettingsScreen(onBack: () -> Unit, onSetPin: () -> Unit, contentPadding: Pad
         Hint(stringResource(R.string.owner_pause_hint))
         AlarmSettings()
         ScheduleSettings()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LanguageSettings()
     }
+}
+
+private enum class Language(val tag: String) { SYSTEM(""), UKRAINIAN("uk"), ENGLISH("en") }
+
+/** Android itself keeps the language of one app from API 33; older phones follow the system. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+private fun LanguageSettings() {
+    val manager = LocalContext.current.getSystemService(LocaleManager::class.java)
+    val tag = manager.applicationLocales.toLanguageTags().substringBefore('-')
+    SectionTitle(stringResource(R.string.language))
+    SegmentedSelector(
+        options = Language.entries,
+        selected = Language.entries.firstOrNull { it.tag == tag } ?: Language.SYSTEM,
+        label = {
+            stringResource(
+                when (it) {
+                    Language.SYSTEM -> R.string.language_system
+                    Language.UKRAINIAN -> R.string.language_uk
+                    Language.ENGLISH -> R.string.language_en
+                },
+            )
+        },
+        // The system recreates the activity with the new language.
+        onSelect = { manager.applicationLocales = LocaleList.forLanguageTags(it.tag) },
+    )
 }
 
 @Composable
