@@ -12,8 +12,10 @@ object Unlocks {
     fun react(context: Context, now: Long): UnlockEvent {
         AppLock.close()
         val settings = Settings(context)
+        // A PIN screen nobody answered stays, or waiting with the screen off would end it.
+        val stillLocked = settings.mode == Mode.PHOTO && settings.locked
         // Outside the schedule, or just after the owner entered the PIN, the unlock is only recorded.
-        val quiet = !settings.isScheduledNow() || PhotoGuard.ownerPauseLeft() > 0
+        val quiet = !stillLocked && (!settings.isScheduledNow() || PhotoGuard.ownerPauseLeft() > 0)
         val mode = if (quiet) Mode.SILENT else settings.mode
         if (mode == Mode.SIGNAL) soundAlarm(context, settings)
         // The PIN screen does not need the camera: without it the screen comes, only the photo does not.
