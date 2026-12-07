@@ -30,6 +30,7 @@ import androidx.lifecycle.lifecycleScope
 import app.peekowl.R
 import app.peekowl.data.Mode
 import app.peekowl.data.Photos
+import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
 import app.peekowl.data.UnlockEvent
 import app.peekowl.monitor.Alarm
@@ -50,13 +51,13 @@ class LockActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent { PeekOwlTheme { if (countdown) CountdownScreen() else LockScreen() } }
-        handle(intent, takePhoto = savedInstanceState == null)
+        handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handle(intent, takePhoto = true)
+        handle(intent)
     }
 
     override fun onStart() {
@@ -69,11 +70,13 @@ class LockActivity : ComponentActivity() {
         if (!rehearsal && !isFinishing && !isChangingConfigurations) PhotoGuard.onLeft(this)
     }
 
-    private fun handle(intent: Intent, takePhoto: Boolean) {
+    private fun handle(intent: Intent) {
         countdown = intent.getBooleanExtra(EXTRA_COUNTDOWN, false)
         rehearsal = intent.getBooleanExtra(EXTRA_REHEARSAL, false)
-        val at = intent.getLongExtra(EXTRA_AT, 0)
-        if (takePhoto && at != 0L && PhotoGuard.hasCamera(this)) capture(at)
+        // Shown again after the person left or turned the phone: the photo of that unlock is still owed.
+        val owed = if (rehearsal || countdown) 0L else Settings(this).pendingPhotoAt
+        val at = intent.getLongExtra(EXTRA_AT, 0).takeIf { it != 0L } ?: owed
+        if (at != 0L && PhotoGuard.hasCamera(this)) capture(at)
     }
 
     private fun capture(at: Long) {
@@ -81,6 +84,7 @@ class LockActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 Photos.prepare(this@LockActivity)
+                if (Photos.exists(this@LockActivity, at)) return@launch
                 val provider = ProcessCameraProvider.awaitInstance(this@LockActivity)
                 val photo = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -114,6 +118,9 @@ class LockActivity : ComponentActivity() {
                     if (isRehearsal) {
                         val events = UnlockDatabase.get(this@LockActivity).events()
                         lifecycleScope.launch { events.add(UnlockEvent(at = at, mode = Mode.PHOTO.name)) }
+                    } else {
+                        val settings = Settings(this@LockActivity)
+                        if (settings.pendingPhotoAt == at) settings.pendingPhotoAt = 0
                     }
                 }
 

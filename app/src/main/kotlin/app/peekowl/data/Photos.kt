@@ -19,6 +19,8 @@ object Photos {
         withContext(Dispatchers.IO) { directory(context).mkdirs() }
     }
 
+    suspend fun exists(context: Context, at: Long): Boolean = withContext(Dispatchers.IO) { file(context, at).exists() }
+
     /** Event times that have a photo. */
     suspend fun times(context: Context): Set<Long> = withContext(Dispatchers.IO) {
         directory(context).list().orEmpty().mapNotNull { it.removeSuffix(".jpg").toLongOrNull() }.toSet()

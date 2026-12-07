@@ -29,6 +29,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("locked", false)
         set(value) = prefs.edit { putBoolean("locked", value) }
 
+    /** Event time of a photo-mode unlock whose photo is not taken yet; 0 when none is owed. */
+    var pendingPhotoAt: Long
+        get() = prefs.getLong("pending_photo_at", 0)
+        set(value) = prefs.edit { putLong("pending_photo_at", value) }
+
     /** How long photo mode leaves the owner alone after the PIN on the lock screen; 0 turns it off. */
     var ownerPauseMinutes: Int
         get() = prefs.getInt("owner_pause_minutes", 5)

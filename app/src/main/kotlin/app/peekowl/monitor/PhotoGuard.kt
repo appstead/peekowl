@@ -61,7 +61,10 @@ object PhotoGuard {
 
     /** [at] names the photo to take; 0 shows the screen without taking one. */
     fun lock(context: Context, at: Long) {
-        Settings(context).locked = true
+        val settings = Settings(context)
+        settings.locked = true
+        // Kept until saved, so leaving or turning the screen before the shot does not lose it.
+        if (at != 0L) settings.pendingPhotoAt = at
         quietUntil = 0
         onShown() // drops a wait left over from an earlier lock
         // Unlocked during a call: the screen and its photo follow when the call ends.
@@ -94,7 +97,9 @@ object PhotoGuard {
 
     /** The right PIN ends the lock. */
     fun unlock(context: Context) {
-        Settings(context).locked = false
+        val settings = Settings(context)
+        settings.locked = false
+        settings.pendingPhotoAt = 0
         graceUsed = false
     }
 
