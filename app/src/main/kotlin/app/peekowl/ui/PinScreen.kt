@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,53 +65,55 @@ fun PinScreen(
     onDelete: () -> Unit,
     keysEnabled: Boolean = true,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(OwlColors.Background)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(120.dp), contentAlignment = Alignment.BottomCenter) {
-            Image(painterResource(R.drawable.owl_awake), contentDescription = null, modifier = Modifier.fillMaxSize())
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(30.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, OwlColors.Background))),
-            )
-        }
-        Text(title, style = MaterialTheme.typography.titleLarge, fontSize = 24.sp, textAlign = TextAlign.Center)
-        Text(hint, color = if (error) OwlColors.CoralText else OwlColors.Muted, textAlign = TextAlign.Center)
-        Row(Modifier.padding(vertical = 28.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            repeat(PIN_LENGTH) { index ->
-                val color = if (error) OwlColors.Coral else OwlColors.Cyan
+    // LockActivity has no Scaffold above, so the text colour must come from here.
+    Surface(color = OwlColors.Background, contentColor = OwlColors.Primary, modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(120.dp), contentAlignment = Alignment.BottomCenter) {
+                Image(painterResource(R.drawable.owl_awake), contentDescription = null, modifier = Modifier.fillMaxSize())
                 Box(
-                    if (index < filled || error) {
-                        Modifier.size(16.dp).background(color, CircleShape)
-                    } else {
-                        Modifier.size(16.dp).border(2.dp, OwlColors.Muted, CircleShape)
-                    },
+                    Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, OwlColors.Background))),
                 )
             }
-        }
-        listOf("123", "456", "789", " 0<").forEach { row ->
-            Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                row.forEach { key ->
-                    when (key) {
-                        ' ' -> Spacer(Modifier.size(76.dp))
-                        '<' -> {
-                            val label = stringResource(R.string.pin_delete)
-                            Key("⌫", Color.Transparent, Modifier.semantics { contentDescription = label }, keysEnabled, onDelete)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontSize = 24.sp, textAlign = TextAlign.Center)
+            Text(hint, color = if (error) OwlColors.CoralText else OwlColors.Muted, textAlign = TextAlign.Center)
+            Row(Modifier.padding(vertical = 28.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                repeat(PIN_LENGTH) { index ->
+                    val color = if (error) OwlColors.Coral else OwlColors.Cyan
+                    Box(
+                        if (index < filled || error) {
+                            Modifier.size(16.dp).background(color, CircleShape)
+                        } else {
+                            Modifier.size(16.dp).border(2.dp, OwlColors.Muted, CircleShape)
+                        },
+                    )
+                }
+            }
+            listOf("123", "456", "789", " 0<").forEach { row ->
+                Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    row.forEach { key ->
+                        when (key) {
+                            ' ' -> Spacer(Modifier.size(76.dp))
+                            '<' -> {
+                                val label = stringResource(R.string.pin_delete)
+                                Key("⌫", Color.Transparent, Modifier.semantics { contentDescription = label }, keysEnabled, onDelete)
+                            }
+                            else -> Key(key.toString(), OwlColors.Surface, Modifier, keysEnabled) { onDigit(key) }
                         }
-                        else -> Key(key.toString(), OwlColors.Surface, Modifier, keysEnabled) { onDigit(key) }
                     }
                 }
             }
+            TextButton(onClick = onFooter) { Text(footer) }
         }
-        TextButton(onClick = onFooter) { Text(footer) }
     }
 }
 
