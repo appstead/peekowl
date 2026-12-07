@@ -38,7 +38,7 @@
     <string name="photo_info">Front camera, after unlock</string>
     <string name="share">Share</string>
     <string name="setup_title">Photo mode</string>
-    <string name="setup_intro">The owl needs permissions to take a photo and show the PIN screen.</string>
+    <string name="setup_intro">After every unlock, photo mode takes a picture of whoever holds the phone with the front camera, without a preview or sound, and asks for the app PIN. Photos stay only on this phone. For this the owl needs the permissions below.</string>
     <string name="perm_camera">Camera</string>
     <string name="perm_camera_hint">Front camera photo</string>
     <string name="perm_overlay">Over other apps</string>

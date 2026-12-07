@@ -37,7 +37,7 @@
     <string name="photo_info">Фронтальна камера, після розблокування</string>
     <string name="share">Поділитися</string>
     <string name="setup_title">Режим «Фото»</string>
-    <string name="setup_intro">Щоб сова могла зробити знімок і показати PIN-екран, потрібні дозволи.</string>
+    <string name="setup_intro">Після кожного розблокування режим фото знімає фронтальною камерою того, хто тримає телефон, без превʼю і звуку, та просить PIN застосунку. Знімки зберігаються лише на цьому телефоні. Для цього сові потрібні дозволи нижче.</string>
     <string name="perm_camera">Камера</string>
     <string name="perm_camera_hint">Знімок фронтальною камерою</string>
     <string name="perm_overlay">Поверх застосунків</string>
