@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Size
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -15,6 +16,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.runtime.Composable
@@ -95,6 +98,15 @@ class LockActivity : ComponentActivity() {
                 val provider = ProcessCameraProvider.awaitInstance(this@LockActivity)
                 val photo = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    // Enough to recognise a face; full resolution only grows storage that is never pruned.
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(PHOTO_SIZE, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                            )
+                            .build(),
+                    )
+                    .setJpegQuality(JPEG_QUALITY)
                     .build()
                 // There is no preview, so a few frames are consumed first to let exposure settle.
                 val warmUp = ImageAnalysis.Builder().build()
@@ -210,5 +222,9 @@ class LockActivity : ComponentActivity() {
         const val EXTRA_REHEARSAL = "rehearsal"
         const val EXTRA_COUNTDOWN = "countdown"
         private const val WARM_UP_FRAMES = 12
+        private const val JPEG_QUALITY = 85
+
+        // Landscape, as CameraX takes sizes in the sensor's orientation.
+        private val PHOTO_SIZE = Size(1280, 960)
     }
 }
