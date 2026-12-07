@@ -63,6 +63,9 @@ class MonitorService : Service() {
             0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(restricted), type)
+        // A null intent is a restart after the system killed the process, and the PIN screen went with it.
+        val lostLock = intent == null && settings.mode == Mode.PHOTO && settings.locked
+        if (lostLock && PhotoGuard.canAskForPin(this)) PhotoGuard.lock(this, at = 0)
         return START_STICKY
     }
 
