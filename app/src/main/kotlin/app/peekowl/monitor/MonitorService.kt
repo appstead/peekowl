@@ -67,6 +67,12 @@ class MonitorService : Service() {
         val lostLock = intent == null && settings.mode == Mode.PHOTO && settings.locked
         if (lostLock && PhotoGuard.canAskForPin(this)) PhotoGuard.lock(this, at = 0)
         if (settings.mode != Mode.PHOTO || PhotoGuard.isReady(this)) Alerts.hide(this, Alerts.PHOTO_BROKEN)
+        // The quiet status text alone goes unseen for days, and the alarm stays silent all that time.
+        if (restricted && settings.mode == Mode.SIGNAL) {
+            Alerts.show(this, Alerts.MUTED, R.string.alert_muted)
+        } else {
+            Alerts.hide(this, Alerts.MUTED)
+        }
         return START_STICKY
     }
 
@@ -74,6 +80,7 @@ class MonitorService : Service() {
         isRunning = false
         unregisterReceiver(unlockReceiver)
         Alerts.hide(this, Alerts.PHOTO_BROKEN)
+        Alerts.hide(this, Alerts.MUTED)
         Alarm.cancel()
         super.onDestroy()
     }
