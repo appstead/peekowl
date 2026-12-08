@@ -14,9 +14,16 @@ Test device: Galaxy S25+ (SM-S936B), Android 17. No emulator system image is ins
 - With "display over other apps", the service can open `LockActivity` on unlock (seen in logcat,
   2026-12-07).
 
+- A killed process does not bring the service back: after `kill -9` of the app process (as the system
+  does under memory pressure) `START_STICKY` scheduled no restart within 5 minutes (2026-12-07). Protection
+  stays off until the app is opened, and the sticky-restart path in `MonitorService` does not run here.
+
 ## Verified on the device
 
 Home screen, photo rehearsal, PIN screen after a real unlock, deleting a photo with the PIN.
+
+0.2.0 (2026-12-07): unlock → PIN screen in 70–90 ms → photo of 86 KB about 1.4 s after the unlock;
+install over 0.1.0 migrated the database 1 → 3 on the first write.
 
 Reported by the owner as working (2026-12-07): unlocking during a call with a sounding, vibrating and
 silent ringer shows the PIN screen and takes the photo only after the call ends.
