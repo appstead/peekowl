@@ -336,8 +336,10 @@ class Review {
     const { pr } = this;
     if (this.git('cat-file', '-e', `${pr.headRefOid}^{commit}`).code !== 0) this.git('fetch', '--quiet', '--no-tags', 'origin', pr.headRefName);
     if (this.git('cat-file', '-e', `${pr.headRefOid}^{commit}`).code !== 0) die(`commit ${pr.headRefOid} is not available locally (pushed from another machine?)`);
-    const f = this.git('fetch', '--quiet', '--no-tags', 'origin', pr.baseRefName);
-    this.baseTip = f.code === 0 ? this.git('rev-parse', 'FETCH_HEAD').stdout.trim() : `origin/${pr.baseRefName}`;
+    // Into a ref of its own: FETCH_HEAD of the shared checkout can be overwritten by any other fetch meanwhile.
+    const baseRef = `refs/prowl/base-${pr.number}`;
+    const f = this.git('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${pr.baseRefName}:${baseRef}`);
+    this.baseTip = this.git('rev-parse', f.code === 0 ? baseRef : `origin/${pr.baseRefName}`).stdout.trim();
     // A merged PR (a dry run of an old one) is already in its base: diff from where the base was before the merge.
     const merged = pr.mergeCommit?.oid;
     if (merged && this.git('cat-file', '-e', `${merged}^1`).code === 0) this.baseTip = this.git('rev-parse', `${merged}^1`).stdout.trim();
@@ -480,6 +482,10 @@ class Review {
       report = { summary: res.value.summary, fixed, notFixed, newFiles, cost: (report?.cost ?? 0) + (res.cost ?? 0) };
       // The checks see exactly the tree that will be committed: what is not committed is dropped first.
       this.settle(newFiles, dropped);
+      // Staged before the checks: the index holds the fix, and whatever the checks then write is not part of it.
+      this.git('add', '-u', '--', '.', ...this.excludes());
+      const named = this.untracked();
+      if (named.length) this.git('add', '--', ...named);
       const red = this.runChecks();
       if (!red) break;
       if (attempt + 1 >= sc.checkAttempts) {
@@ -494,10 +500,13 @@ class Review {
     }
 
     noteDropped();
-    // Staged deliberately: changes to tracked files, and the new files the fixer named (settle() removed the rest).
-    this.git('add', '-u', '--', '.', ...this.excludes());
-    const added = this.untracked();
-    if (added.length) this.git('add', '--', ...added);
+    // What the checks wrote (build code may create a workflow or a hook) is dropped: the commit is the staged fix.
+    const byChecks = [...this.git('diff', '--name-only').stdout.split('\n').filter(Boolean), ...this.untracked()];
+    if (byChecks.length) {
+      this.git('restore', '--worktree', '--', '.');
+      for (const f of this.untracked()) fs.rmSync(path.join(this.wt, f), { force: true });
+      this.notes.push(`Round ${round}: the checks changed ${byChecks.map((p) => `\`${p}\``).join(', ')}; that is not committed.`);
+    }
     if (this.git('diff', '--cached', '--quiet').code === 0) {
       if (report.notFixed.length) return { ...report, stop: 'needs-author' };
       this.notes.push(`Round ${round}: the fixer changed nothing and gave no reason.`);

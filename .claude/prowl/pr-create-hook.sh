@@ -13,6 +13,8 @@ cwd="$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)"
 cd "${cwd:-${CLAUDE_PROJECT_DIR:-.}}" 2>/dev/null || exit 0
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-msg="$(node "$script_dir/prowl.mjs" "$url" 2>&1)" || exit 0
+# Its output is shown in the session either way: a review that did not start must say why.
+msg="$(node "$script_dir/prowl.mjs" "$url" 2>&1)"; rc=$?
+(( rc != 0 )) && msg="prowl did not start: $msg"
 [[ -n "$msg" ]] && jq -n --arg m "$msg" '{systemMessage: $m}'
 exit 0
