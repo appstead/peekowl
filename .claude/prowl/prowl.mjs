@@ -6,11 +6,12 @@
 // committed and pushed to the PR branch; the next round reviews the PR again and checks the last round's findings
 // first. At the end one sticky comment on the PR says how it went.
 //
-// Usage: prowl.mjs [PR-number|PR-url] [--scenario <name>] [--dry-run] [--force] [--fg]
+// Usage: prowl.mjs [PR-number|PR-url] [--scenario <name>] [--dry-run] [--force] [--trust] [--fg]
 //   no PR          the PR of the current branch
 //   --scenario     a scenario of config.json (default: its defaultScenario)
 //   --dry-run      nothing leaves the machine: fixes stay on the local branch prowl/pr-<N>, no comment
 //   --force        review again even if this commit was already reviewed with this scenario
+//   --trust        review someone else's PR (its code runs here in the checks): only after reading it
 //   --fg           stay in the foreground (default: detach and return at once)
 // Env: PROWL=0 disables it; CLAUDE_BIN is the claude binary.
 import { spawn, spawnSync } from 'node:child_process';
@@ -74,8 +75,10 @@ const FIX_SCHEMA = {
   },
   required: ['summary', 'fixed', 'notFixed'],
 };
-const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git blame:*)', 'Bash(gh pr view:*)', 'Bash(gh pr diff:*)'];
-const FIXER_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git show:*)'];
+// No git commands: `git diff/log/show --output=<file>` writes anywhere. The diff is in a file; the code is in the
+// working directory.
+const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(gh pr view:*)'];
+const FIXER_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob'];
 
 // ---- small helpers ----------------------------------------------------------------------------------------------
 const stamp = () => new Date().toTimeString().slice(0, 8);
@@ -109,11 +112,12 @@ function notify(title, text) {
 
 // ---- arguments, config ------------------------------------------------------------------------------------------
 function parseArgs(argv) {
-  const a = { pr: '', scenario: '', dry: false, force: false, fg: false };
+  const a = { pr: '', scenario: '', dry: false, force: false, fg: false, trust: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === '--dry-run') a.dry = true;
     else if (x === '--force') a.force = true;
+    else if (x === '--trust') a.trust = true;
     else if (x === '--fg' || x === '--foreground') a.fg = true;
     else if (x === '--scenario') a.scenario = argv[++i] ?? '';
     else if (x.startsWith('--scenario=')) a.scenario = x.slice(11);
@@ -166,9 +170,13 @@ async function main() {
   }
   const gh = (...a) => run('gh', a, { cwd: repoRoot, env });
 
-  const view = gh('pr', 'view', ...(args.pr ? [args.pr] : []), '--json', 'number,url,title,body,headRefOid,headRefName,baseRefName,isDraft,state,isCrossRepository,mergeCommit');
+  const view = gh('pr', 'view', ...(args.pr ? [args.pr] : []), '--json', 'number,url,title,body,headRefOid,headRefName,baseRefName,isDraft,state,isCrossRepository,mergeCommit,author');
   if (view.code !== 0) die(`no pull request found${args.pr ? ` for ${args.pr}` : ' for this branch'}: ${oneLine(view.stderr)}`);
   const pr = JSON.parse(view.stdout);
+
+  // Someone else's PR runs their code here (checks) and feeds their text to agents with your tools: only with --trust.
+  const me = cfg.github?.account || gh('api', 'user', '--jq', '.login').stdout.trim();
+  if (pr.author?.login && pr.author.login !== me && !args.trust) die(`PR #${pr.number} is by ${pr.author.login}, not ${me}: its code would run on this machine. Add --trust if you have read it.`);
 
   if (!args.dry && pr.state !== 'OPEN') return log(`PR #${pr.number} is ${pr.state.toLowerCase()}, skipping`);
   if (!args.dry && pr.isDraft && !cfg.reviewDrafts) return log(`PR #${pr.number} is a draft, skipping (reviewDrafts: true in config.json)`);
@@ -176,6 +184,20 @@ async function main() {
   const stateDir = path.join(run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir']).stdout.trim(), 'prowl', `pr-${pr.number}`);
   fs.mkdirSync(stateDir, { recursive: true });
   const logFile = path.join(stateDir, 'review.log');
+
+  const lock = path.join(stateDir, 'running.pid');
+  const running = () => {
+    if (!fs.existsSync(lock)) return 0;
+    const pid = Number(fs.readFileSync(lock, 'utf8'));
+    try {
+      process.kill(pid, 0);
+      return pid;
+    } catch {
+      return 0;
+    }
+  };
+  // Checked before the log is opened, so a second start does not wipe the log of the review that runs.
+  if (running()) return log(`a review of PR #${pr.number} is already running (pid ${running()}), log: ${logFile}`);
 
   if (!args.fg) {
     const fd = fs.openSync(logFile, 'w');
@@ -187,16 +209,6 @@ async function main() {
 
   const doneMark = path.join(stateDir, `done-${pr.headRefOid}-${sc.name}`);
   if (!args.force && !args.dry && fs.existsSync(doneMark)) return log(`PR #${pr.number} @ ${pr.headRefOid.slice(0, 7)} was already reviewed with "${sc.name}" (--force to run again)`);
-  const lock = path.join(stateDir, 'running.pid');
-  if (fs.existsSync(lock)) {
-    const pid = Number(fs.readFileSync(lock, 'utf8'));
-    let alive = false;
-    try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch {}
-    if (alive) return log(`a review of PR #${pr.number} is already running (pid ${pid})`);
-  }
   fs.writeFileSync(lock, String(process.pid));
 
   const review = new Review({ args, cfg, sc, pr, env, repoRoot, stateDir });
@@ -295,21 +307,15 @@ class Review {
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.cpSync(path.join(this.repoRoot, f), path.join(dir, f), { recursive: true });
     }
-    // Agents and the scenario not committed yet: use the local ones (never committed by a fix, see PROTECTED).
-    const local = path.join(this.repoRoot, '.claude', 'agents');
-    const there = path.join(dir, '.claude', 'agents');
-    if (fs.existsSync(local)) for (const f of fs.readdirSync(local)) if (!fs.existsSync(path.join(there, f))) {
-      fs.mkdirSync(there, { recursive: true });
-      fs.copyFileSync(path.join(local, f), path.join(there, f));
-    }
     for (const a of [...this.sc.reviewers.map(agentName), this.sc.fix.length ? this.sc.fixer : null].filter(Boolean)) this.agentDef(a);
   }
 
-  // An agent file of .claude/agents (the PR's, else the local one, else your user agents): its prompt and model.
+  // An agent file of your checkout's .claude/agents, else your user agents: never the PR's, which could rewrite
+  // its own reviewer.
   agentDef(name) {
     this.agentDefs ??= {};
     if (this.agentDefs[name]) return this.agentDefs[name];
-    const dirs = [path.join(this.wt ?? this.repoRoot, '.claude', 'agents'), path.join(this.repoRoot, '.claude', 'agents'), path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'agents')];
+    const dirs = [path.join(this.repoRoot, '.claude', 'agents'), path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'agents')];
     const file = dirs.map((d) => path.join(d, `${name}.md`)).find((f) => fs.existsSync(f));
     if (!file) die(`agent "${name}" not found: no ${name}.md in ${dirs.join(' or ')}`);
     const text = fs.readFileSync(file, 'utf8');
@@ -479,7 +485,9 @@ class Review {
   runChecks() {
     for (const c of this.sc.checks) {
       log(`check: ${c}`);
-      const r = run('sh', ['-c', c], { cwd: this.wt, env: this.env, timeoutMs: 15 * 60 * 1000 });
+      // Checks run the PR's code: without the GitHub token.
+      const { GH_TOKEN, GITHUB_TOKEN, ...env } = this.env;
+      const r = run('sh', ['-c', c], { cwd: this.wt, env, timeoutMs: 15 * 60 * 1000 });
       if (r.code !== 0) return `$ ${c}  (exit ${r.code})\n${tail(r.stdout + r.stderr)}`;
     }
     return null;
@@ -489,8 +497,10 @@ class Review {
   async claude({ agent, opts, prompt, schema, tools, addDirs, out }) {
     const def = this.agentDef(agent);
     const o = { model: def.model, ...(this.cfg.agents?.[agent] ?? {}), ...(typeof opts === 'object' ? opts : {}) };
-    // The agent's instructions go in as a system prompt: `--agent` drops structured output.
+    // The agent's instructions go in as a system prompt: `--agent` drops structured output. The PR's own
+    // .claude/settings*.json and .mcp.json (hooks, permissions, servers) are never loaded: only your user settings.
     const argv = ['-p', '--append-system-prompt', def.prompt, '--output-format', 'json', '--json-schema', JSON.stringify(schema),
+      '--setting-sources', 'user', '--strict-mcp-config',
       '--permission-mode', 'dontAsk', '--allowedTools', tools.join(','), '--no-session-persistence',
       ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['--effort', o.effort] : []), ...(o.budgetUsd ? ['--max-budget-usd', String(o.budgetUsd)] : []),
       '--add-dir', ...addDirs];
@@ -498,7 +508,10 @@ class Review {
     for (let attempt = 1; attempt <= 2; attempt++) {
       const started = Date.now();
       const res = await new Promise((resolve) => {
-        const child = spawn(this.claudeBin, argv, { cwd: this.wt, env: { ...this.env, PROWL_RUNNING: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+        // Only an agent that may call gh gets the token: the fixer runs the PR's code in its checks.
+        const { GH_TOKEN, GITHUB_TOKEN, ...rest } = this.env;
+        const env = tools.some((t) => t.startsWith('Bash(gh ')) ? this.env : rest;
+        const child = spawn(this.claudeBin, argv, { cwd: this.wt, env: { ...env, PROWL_RUNNING: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
         const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
@@ -552,7 +565,7 @@ class Review {
       L.push('', '### Rounds', '', '| Round | Commit | Blocker | Major | Minor | Fixed |', '|---|---|---|---|---|---|');
       for (const r of this.rounds) {
         const k = counts(r.findings);
-        L.push(`| ${r.round} | \`${r.sha.slice(0, 7)}\` | ${k.blocker} | ${k.major} | ${k.minor} | ${r.fix ? `${r.fix.fixed.length}${r.fix.commit ? ` → \`${r.fix.commit.slice(0, 7)}\`` : ''}` : '—'} |`);
+        L.push(`| ${r.round} | \`${r.sha.slice(0, 7)}\` | ${k.blocker} | ${k.major} | ${k.minor} | ${r.fix?.commit ? `${r.fix.fixed.length} → \`${r.fix.commit.slice(0, 7)}\`` : '—'} |`);
       }
       const fixed = this.rounds.flatMap((r) => r.findings.filter((f) => r.fix?.commit && r.fix.fixed.includes(f.id)));
       if (fixed.length) {
@@ -570,7 +583,7 @@ class Review {
     if (this.notes.length) L.push('', '### Notes', ...this.notes.map((n) => `- ${n}`));
     // attribution: false, for a repo whose PR texts may not name an AI assistant: no tool or cost in the footer.
     const credit = this.cfg.attribution !== false;
-    L.push('', '---', `<sub>${credit ? 'prowl · local Claude Code review' : 'prowl'} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')}${credit && cost ? ` · $${cost.toFixed(2)} API-equivalent` : ''} · re-run: \`/prowl ${this.pr.number}\` or \`gh prowl ${this.pr.number}\`</sub>`);
+    L.push('', '---', `<sub>${credit ? 'prowl · local Claude Code review' : 'prowl'} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')}${credit && cost ? ` · $${cost.toFixed(2)} API-equivalent` : ''} · re-run: \`/prowl ${this.pr.number}\`</sub>`);
     return L.join('\n').slice(0, 60000);
   }
 
@@ -611,11 +624,12 @@ function counts(findings) {
   return c;
 }
 const withinUntil = (c, until) => Object.entries(until ?? {}).every(([sev, max]) => max === null || c[sev] <= max);
-// Two reviewers on the same line: one finding, the more severe, with both names.
+// Two reviewers at the same place: one finding, the more severe, with both names. One reviewer's own findings
+// stay apart, however close: two lines apart can be two defects.
 function dedupe(findings) {
   const out = [];
   for (const f of findings) {
-    const same = out.find((g) => near(g, f));
+    const same = out.find((g) => !g.agents.some((a) => f.agents.includes(a)) && near(g, f));
     if (!same) out.push(f);
     else {
       same.agents = [...new Set([...same.agents, ...f.agents])];

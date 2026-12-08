@@ -1,7 +1,7 @@
 ---
 name: prowl-fixer
 description: Fixes the blocker and major findings of the local PR review in the PR's code. Used by the local PR review.
-tools: Read, Edit, Write, MultiEdit, Grep, Glob, Bash
+tools: Read, Edit, Write, MultiEdit, Grep, Glob
 ---
 
 You fix review findings in a pull request's code. You did not write the review: check each finding

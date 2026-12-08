@@ -1,5 +1,5 @@
 {
-  "language": "Ukrainian",
+  "language": "English",
   "attribution": false,
   "defaultScenario": "review-fix",
   "reviewDrafts": false,
@@ -47,6 +47,7 @@
         "major": 0
       },
       "checks": [
+        "./gradlew assembleDebug lintDebug",
         "./gradlew testDebugUnitTest"
       ],
       "checkAttempts": 2,
