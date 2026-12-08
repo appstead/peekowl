@@ -493,7 +493,8 @@ class Review {
 
   // ---- fix ----------------------------------------------------------------------------------------------------
   async fixRound(round, findings) {
-    const needed = this.sc.checks.length + this.sc.fixerBash.length > 0;
+    // A --trust run builds nothing, so it needs none of them.
+    const needed = !this.args.trust && this.sc.checks.length + this.sc.fixerBash.length > 0;
     if (needed) this.copyExtraFiles();
     try {
       return await this.fixAttempts(round, findings);
@@ -521,7 +522,8 @@ class Review {
   async fixAttempts(round, findings) {
     const { sc } = this;
     const dir = path.join(this.stateDir, `r${round}`);
-    const checksTools = sc.fixerBash.map((c) => `Bash(${c}:*)`);
+    // No shell at all in a --trust run: a fixerBash command such as a build would run the untrusted tree.
+    const checksTools = this.args.trust ? [] : sc.fixerBash.map((c) => `Bash(${c}:*)`);
     let prompt = this.fixPrompt(findings);
     let report = null;
     const dropped = { blocked: new Set(), stray: new Set() };
@@ -573,9 +575,12 @@ class Review {
       this.notes.push(`Round ${round}: the fixer changed nothing and gave no reason.`);
       return { ...report, stop: 'stuck' };
     }
+    // Without matching ids, every finding the fixer did not leave: a commit never claims to address a finding it left.
     const fixedOnes = findings.filter((f) => report.fixed.includes(f.id));
-    const msg = [`fix: address PR review round ${round}`, '', ...(fixedOnes.length ? fixedOnes : findings).map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${oneLine(f.problem).slice(0, 120)}`)].join('\n');
-    const commit = this.git('commit', '--quiet', '-m', this.redact(msg));
+    const listed = fixedOnes.length ? fixedOnes : findings.filter((f) => !report.notFixed.some((n) => n.id === f.id));
+    const msg = [`fix: address PR review round ${round}`, ...(listed.length ? [''] : []), ...listed.map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${oneLine(f.problem).slice(0, 120)}`)].join('\n');
+    // In a --trust run your git hooks (a pre-commit build or test) would run code the fixer wrote: skipped there.
+    const commit = this.git('commit', '--quiet', ...(this.args.trust ? ['--no-verify'] : []), '-m', this.redact(msg));
     if (commit.code !== 0) {
       this.notes.push(`Round ${round}: git commit failed (a pre-commit hook?): ${oneLine(tail(commit.stderr + commit.stdout, 5))}`);
       return { ...report, stop: 'commit-failed' };
