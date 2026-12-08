@@ -1,0 +1,74 @@
+{
+  "language": "English",
+  "attribution": false,
+  "defaultScenario": "review-fix",
+  "reviewDrafts": false,
+  "agentTimeoutMin": 30,
+  "github": {
+    "account": "yurii-bondar"
+  },
+  "worktreeFiles": [
+    "local.properties"
+  ],
+  "agents": {
+    "prowl-reviewer": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "prowl-security-reviewer": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "prowl-tests-reviewer": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "prowl-fixer": {
+      "model": "sonnet",
+      "effort": "medium"
+    }
+  },
+  "scenarios": {
+    "review-fix": {
+      "description": "Two reviewers at once; blocker and major are fixed, pushed and reviewed again",
+      "instructions": "scenario.md",
+      "reviewers": [
+        "prowl-reviewer",
+        "prowl-security-reviewer"
+      ],
+      "parallel": true,
+      "fixer": "prowl-fixer",
+      "fix": [
+        "blocker",
+        "major"
+      ],
+      "rounds": 3,
+      "until": {
+        "blocker": 0,
+        "major": 0
+      },
+      "checks": [
+        "./gradlew assembleDebug lintDebug",
+        "./gradlew testDebugUnitTest"
+      ],
+      "checkAttempts": 2,
+      "fixerBash": [],
+      "push": true,
+      "post": true
+    },
+    "review-only": {
+      "description": "One reviewer, one round, a comment; nothing is changed",
+      "reviewers": [
+        "prowl-reviewer"
+      ],
+      "fix": [],
+      "rounds": 1,
+      "until": {
+        "blocker": 0,
+        "major": 0
+      },
+      "push": false,
+      "post": true
+    }
+  }
+}
