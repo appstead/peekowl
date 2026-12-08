@@ -344,7 +344,9 @@ class Review {
     // Into a ref of its own: FETCH_HEAD of the shared checkout can be overwritten by any other fetch meanwhile.
     const baseRef = `refs/prowl/base-${pr.number}`;
     const f = this.git('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${pr.baseRefName}:${baseRef}`);
-    this.baseTip = this.git('rev-parse', f.code === 0 ? baseRef : `origin/${pr.baseRefName}`).stdout.trim();
+    const tip = this.git('rev-parse', '--verify', '--quiet', `${f.code === 0 ? baseRef : `origin/${pr.baseRefName}`}^{commit}`);
+    if (tip.code !== 0) die(`cannot resolve the base branch ${pr.baseRefName} (fetch from origin failed: ${oneLine(f.stderr)})`);
+    this.baseTip = tip.stdout.trim();
     // A merged PR (a dry run of an old one) is already in its base: diff from where the base was before the merge.
     const merged = pr.mergeCommit?.oid;
     if (merged && this.git('cat-file', '-e', `${merged}^1`).code === 0) this.baseTip = this.git('rev-parse', `${merged}^1`).stdout.trim();
@@ -355,19 +357,12 @@ class Review {
     const add = this.git('worktree', 'add', '--quiet', '--detach', dir, pr.headRefOid);
     if (add.code !== 0) die(`git worktree add failed: ${oneLine(add.stderr)}`);
     this.wt = dir;
-    // Untracked files the checks need (local.properties, .env): copied in, never committed.
+    // Untracked files the checks need (local.properties, .env): copied in only while the fixer and the checks run
+    // (copyExtraFiles), so no reviewer ever reads them; never committed.
     this.extraFiles = (this.cfg.worktreeFiles ?? []).filter((f) => fs.existsSync(path.join(this.repoRoot, f)));
     for (const f of this.extraFiles) {
-      // The PR's tree is not ours: a committed file or symlink on the way would redirect the copy outside it.
       const parts = path.normalize(f).split(path.sep);
       if (path.isAbsolute(f) || parts.includes('..')) die(`worktreeFiles entry ${f} must be a path inside the repository`);
-      for (let i = 1; i <= parts.length; i++) {
-        const p = path.join(dir, ...parts.slice(0, i));
-        const st = fs.lstatSync(p, { throwIfNoEntry: false });
-        if (st && (st.isSymbolicLink() || i === parts.length)) die(`the PR has ${parts.slice(0, i).join('/')} where worktreeFiles entry ${f} goes: not copying over it`);
-      }
-      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-      fs.cpSync(path.join(this.repoRoot, f), path.join(dir, f), { recursive: true });
     }
     for (const a of [...this.sc.reviewers.map(agentName), this.sc.fix.length ? this.sc.fixer : null].filter(Boolean)) this.agentDef(a);
   }
@@ -399,7 +394,10 @@ class Review {
     const dir = path.join(this.stateDir, `r${round}`);
     fs.mkdirSync(dir, { recursive: true });
     const from = this.git('merge-base', this.baseTip, sha).stdout.trim() || this.baseTip;
-    const diff = this.git('--no-pager', 'diff', '--no-color', '--no-ext-diff', from, sha).stdout;
+    const d = this.git('--no-pager', 'diff', '--no-color', '--no-ext-diff', from, sha);
+    // An empty or failed diff would be reviewed as "nothing wrong": that is not a pass.
+    if (d.code !== 0 || !d.stdout.trim()) die(`no diff to review between ${from.slice(0, 12)} and ${sha.slice(0, 7)}${d.code !== 0 ? `: ${oneLine(d.stderr)}` : ''}`);
+    const diff = d.stdout;
     fs.writeFileSync(path.join(dir, 'diff.patch'), diff);
     // Outside the PR's tree (a path in it could be the PR's own symlink), in prowl's private directory, and
     // readable by the reviewers through one exact rule.
@@ -472,6 +470,32 @@ class Review {
 
   // ---- fix ----------------------------------------------------------------------------------------------------
   async fixRound(round, findings) {
+    const needed = this.sc.checks.length + this.sc.fixerBash.length > 0;
+    if (needed) this.copyExtraFiles();
+    try {
+      return await this.fixAttempts(round, findings);
+    } finally {
+      if (needed) for (const f of this.extraFiles) fs.rmSync(path.join(this.wt, f), { recursive: true, force: true });
+    }
+  }
+
+  copyExtraFiles() {
+    const dir = this.wt;
+    for (const f of this.extraFiles) {
+      // The PR's tree is not ours: a committed file or symlink on the way would redirect the copy outside it.
+      const parts = path.normalize(f).split(path.sep);
+      if (path.isAbsolute(f) || parts.includes('..')) die(`worktreeFiles entry ${f} must be a path inside the repository`);
+      for (let i = 1; i <= parts.length; i++) {
+        const p = path.join(dir, ...parts.slice(0, i));
+        const st = fs.lstatSync(p, { throwIfNoEntry: false });
+        if (st && (st.isSymbolicLink() || i === parts.length)) die(`the PR has ${parts.slice(0, i).join('/')} where worktreeFiles entry ${f} goes: not copying over it`);
+      }
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.cpSync(path.join(this.repoRoot, f), path.join(dir, f), { recursive: true });
+    }
+  }
+
+  async fixAttempts(round, findings) {
     const { sc } = this;
     const dir = path.join(this.stateDir, `r${round}`);
     const checksTools = [...sc.checks, ...sc.fixerBash].map((c) => `Bash(${c}:*)`);
@@ -626,7 +650,8 @@ class Review {
     const builtIn = [...new Set(tools.map((t) => t.replace(/\(.*$/, '')))];
     const argv = ['-p', '--append-system-prompt', def.prompt, '--output-format', 'json', '--json-schema', JSON.stringify(schema),
       '--setting-sources', '', '--strict-mcp-config', '--tools', builtIn.join(','),
-      '--permission-mode', 'dontAsk', '--allowedTools', tools.join(','), '--no-session-persistence',
+      '--permission-mode', 'dontAsk', '--allowedTools', tools.join(','),
+      ...(this.extraFiles?.length ? ['--disallowedTools', this.extraFiles.flatMap((f) => ['Read', 'Grep', 'Edit', 'Write', 'MultiEdit'].map((t) => `${t}(./${f})`)).join(',')] : []), '--no-session-persistence',
       ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['--effort', o.effort] : []), ...(o.budgetUsd ? ['--max-budget-usd', String(o.budgetUsd)] : [])];
     const timeoutMs = (o.timeoutMin ?? this.cfg.agentTimeoutMin ?? 30) * 60 * 1000;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -663,7 +688,9 @@ class Review {
         log(`${agent}: done in ${secs}s${j.total_cost_usd ? `, $${j.total_cost_usd.toFixed(2)}` : ''}`);
         return { ok: true, agent, value: j.structured_output, cost: j.total_cost_usd ?? 0 };
       }
-      const error = j ? `${j.subtype ?? 'error'}: ${oneLine(j.result).slice(0, 300)}` : `exit ${res.code}: ${oneLine(tail(res.stderr, 5)).slice(0, 300)}`;
+      // A refused session (usage limit, auth) still reports subtype "success": is_error tells it apart.
+      const kind = j?.is_error ? 'error' : j?.subtype === 'success' ? 'no structured output' : j?.subtype ?? 'error';
+      const error = j ? `${kind}: ${oneLine(j.result).slice(0, 300)}` : `exit ${res.code}: ${oneLine(tail(res.stderr, 5)).slice(0, 300)}`;
       log(`${agent}: attempt ${attempt} failed after ${secs}s (${error})`);
       if (attempt === 2) return { ok: false, agent, error };
     }
