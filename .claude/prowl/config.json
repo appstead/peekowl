@@ -1,0 +1,72 @@
+{
+  "language": "Ukrainian",
+  "attribution": false,
+  "defaultScenario": "review-fix",
+  "reviewDrafts": false,
+  "agentTimeoutMin": 30,
+  "github": {
+    "account": "yurii-bondar"
+  },
+  "worktreeFiles": [
+    "local.properties"
+  ],
+  "agents": {
+    "prowl-reviewer": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "prowl-security-reviewer": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "prowl-tests-reviewer": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "prowl-fixer": {
+      "model": "sonnet",
+      "effort": "medium"
+    }
+  },
+  "scenarios": {
+    "review-fix": {
+      "description": "Two reviewers at once; blocker and major are fixed, pushed and reviewed again",
+      "instructions": "scenario.md",
+      "reviewers": [
+        "prowl-reviewer",
+        "prowl-security-reviewer"
+      ],
+      "fixer": "prowl-fixer",
+      "fix": [
+        "blocker",
+        "major"
+      ],
+      "rounds": 3,
+      "until": {
+        "blocker": 0,
+        "major": 0
+      },
+      "checks": [
+        "./gradlew testDebugUnitTest"
+      ],
+      "checkAttempts": 2,
+      "fixerBash": [],
+      "push": true,
+      "post": true
+    },
+    "review-only": {
+      "description": "One reviewer, one round, a comment; nothing is changed",
+      "reviewers": [
+        "prowl-reviewer"
+      ],
+      "fix": [],
+      "rounds": 1,
+      "until": {
+        "blocker": 0,
+        "major": 0
+      },
+      "push": false,
+      "post": true
+    }
+  }
+}
