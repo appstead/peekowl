@@ -12,7 +12,8 @@ Check, in this order:
    swallowed errors, missing awaits, races, changed contracts whose callers were not updated.
 2. Data: types, precision, time zones, encodings, migrations, transactions, resource cleanup.
 3. Repo rules: CLAUDE.md and .claude/rules of the repository.
-4. Tests: new or changed behaviour without a test, tests weakened to pass, tests that cannot fail.
+4. Tests: new or changed behaviour without a test (only where the repo's rules expect tests with a
+   change), tests weakened to pass, tests that cannot fail.
 5. Scope: changes the PR does not need.
 
 Follow each changed function to its callers before you call something a bug.

@@ -13,5 +13,6 @@ Find the existing tests of the touched code (same module names, test/spec folder
 - tests that cannot fail: no assertions, assertions on mocks only, skipped tests (major);
 - flaky patterns: real time, sleeps, network, order dependence (minor).
 
-Do not ask for tests of trivial code (getters, plain config, renames). Say which test case to add.
+Do not ask for tests of trivial code (getters, plain config, renames). If the repo's rules write tests
+only on request, a missing test is minor. Say which test case to add.
 The prompt gives the round and what to output.

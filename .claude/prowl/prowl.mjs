@@ -178,10 +178,21 @@ async function main() {
   const view = gh('pr', 'view', ...(args.pr ? [args.pr] : []), '--json', 'number,url,title,body,headRefOid,headRefName,baseRefName,isDraft,state,isCrossRepository,mergeCommit,author');
   if (view.code !== 0) die(`no pull request found${args.pr ? ` for ${args.pr}` : ' for this branch'}: ${oneLine(view.stderr)}`);
   const pr = JSON.parse(view.stdout);
+  // The detached run, the push and the comment all work on this repository: a PR of another one is refused.
+  const here = gh('repo', 'view', '--json', 'url', '--jq', '.url').stdout.trim();
+  if (!here || !pr.url.startsWith(`${here}/pull/`)) die(`${pr.url} is not a pull request of this repository (${here || 'unknown'}): run prowl from a checkout of its repository`);
 
   // Someone else's PR runs their code here (checks) and feeds their text to agents with your tools: only with --trust.
   const me = cfg.github?.account || gh('api', 'user', '--jq', '.login').stdout.trim();
   if (pr.author?.login && pr.author.login !== me && !args.trust) die(`PR #${pr.number} is by ${pr.author.login}, not ${me}: its code would run on this machine. Add --trust if you have read it.`);
+  // Who opened the PR is not who wrote its head: anyone who pushed to the branch is checked too.
+  if (!args.trust) {
+    if (pr.isCrossRepository) die(`PR #${pr.number} comes from a fork, whose pushes prowl cannot check. Add --trust if you have read it.`);
+    const act = gh('api', '--paginate', `repos/{owner}/{repo}/activity?ref=refs/heads/${encodeURIComponent(pr.headRefName)}&per_page=100`, '--jq', '.[].actor.login');
+    if (act.code !== 0) die(`cannot tell who pushed to ${pr.headRefName} (${oneLine(act.stderr)}). Add --trust if you have read the PR.`);
+    const others = [...new Set(act.stdout.split('\n').filter((l) => l && l !== me))];
+    if (others.length) die(`${others.join(', ')} also pushed to ${pr.headRefName}: their code would run on this machine. Add --trust if you have read it.`);
+  }
 
   if (!args.dry && pr.state !== 'OPEN') return log(`PR #${pr.number} is ${pr.state.toLowerCase()}, skipping`);
   if (!args.dry && pr.isDraft && !cfg.reviewDrafts) return log(`PR #${pr.number} is a draft, skipping (reviewDrafts: true in config.json)`);
@@ -255,7 +266,12 @@ class Review {
     let outcome = 'limit';
     for (let round = 1; round <= sc.rounds; round++) {
       const sha = this.git('rev-parse', 'HEAD').stdout.trim();
-      const r = { round, sha, ...(await this.reviewRound(round, sha)) };
+      const reviewed = await this.reviewRound(round, sha);
+      if (!reviewed) {
+        outcome = 'review-failed';
+        break;
+      }
+      const r = { round, sha, ...reviewed };
       this.rounds.push(r);
       const c = counts(r.findings);
       log(`round ${round}: ${c.blocker} blocker, ${c.major} major, ${c.minor} minor`);
@@ -355,7 +371,13 @@ class Review {
       agent: agentName(rv), opts: rv, prompt, schema: VERDICT_SCHEMA, tools: REVIEWER_TOOLS, out: path.join(dir, `${agentName(rv)}.json`),
     })));
     const failed = results.filter((x) => !x.ok);
-    if (failed.length === results.length) die(`every reviewer failed: ${failed.map((x) => `${x.agent}: ${x.error}`).join('; ')}`);
+    if (failed.length === results.length) {
+      const why = `every reviewer failed: ${failed.map((x) => `${x.agent}: ${x.error}`).join('; ')}`;
+      if (!this.rounds.length) die(why);
+      // Fixes of earlier rounds may be pushed already: the author still gets the report.
+      this.notes.push(`Round ${round}: ${why}. The findings shown are from round ${round - 1}.`);
+      return null;
+    }
     for (const x of failed) this.notes.push(`Round ${round}: ${x.agent} failed (${x.error}); the round counts the other reviewer only.`);
 
     const findings = dedupe(results.filter((x) => x.ok).flatMap((x) => (x.value.findings ?? []).map((f) => ({ ...f, agents: [x.agent] }))))
@@ -393,7 +415,7 @@ class Review {
       '',
       'Severities:',
       '- blocker: wrong behaviour, broken contract, security hole, data at risk;',
-      '- major: a real bug in an edge case, missing test for new behaviour, a repo rule (CLAUDE.md, .claude/rules) broken, scope creep;',
+      '- major: a real bug in an edge case, missing test for new behaviour where the repo rules expect tests with a change, a repo rule (CLAUDE.md, .claude/rules) broken, scope creep;',
       '- minor: everything else worth the author\'s time. No linter-level style, no praise.',
       'Only report problems in code this PR adds or changes, or that the change breaks. Verify each finding in the code before you raise it; a few real findings beat many guesses, and no findings is a fine review.',
       'Give "file" as the path in the repository and "line" as the line in the head commit\'s version of it. Write "problem" (what is wrong and the concrete scenario where it breaks) and "fix" for the author.',
@@ -496,7 +518,7 @@ class Review {
       '',
       ...(sc.instructionsText ? ['Scenario instructions:', sc.instructionsText, ''] : []),
       'Rules:',
-      '- Fix exactly these findings with the smallest change that does it right; add or update a test where the finding is about behaviour and the repo has tests for it.',
+      '- Fix exactly these findings with the smallest change that does it right; add or update a test only where the finding is about behaviour and the repo rules expect tests with a change (a policy of tests on request means no new tests).',
       '- If a finding is wrong, or cannot be fixed without a decision of the author, leave it and put it in notFixed with the reason.',
       '- Do not change .claude/, CLAUDE.md, .mcp.json, git hooks, CI workflows or .vscode/: such changes are not committed.',
       '- Do not commit, push, stash, reset or switch branches: the script owns git.',
@@ -522,10 +544,12 @@ class Review {
   async claude({ agent, opts, prompt, schema, tools, out }) {
     const def = this.agentDef(agent);
     const o = { model: def.model, ...(this.cfg.agents?.[agent] ?? {}), ...(typeof opts === 'object' ? opts : {}) };
-    // The agent's instructions go in as a system prompt: `--agent` drops structured output. The PR's own
-    // .claude/settings*.json and .mcp.json (hooks, permissions, servers) are never loaded: only your user settings.
+    // The agent's instructions go in as a system prompt: `--agent` drops structured output. No settings file is
+    // loaded, not the PR's .claude/settings*.json and .mcp.json, and not your own: your global allow rules
+    // (WebFetch, Bash(curl:*)…) must not reach an agent that reads the PR's text. --tools is the whole tool set.
+    const builtIn = [...new Set(tools.map((t) => t.replace(/\(.*$/, '')))];
     const argv = ['-p', '--append-system-prompt', def.prompt, '--output-format', 'json', '--json-schema', JSON.stringify(schema),
-      '--setting-sources', 'user', '--strict-mcp-config',
+      '--setting-sources', '', '--strict-mcp-config', '--tools', builtIn.join(','),
       '--permission-mode', 'dontAsk', '--allowedTools', tools.join(','), '--no-session-persistence',
       ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['--effort', o.effort] : []), ...(o.budgetUsd ? ['--max-budget-usd', String(o.budgetUsd)] : [])];
     const timeoutMs = (o.timeoutMin ?? this.cfg.agentTimeoutMin ?? 30) * 60 * 1000;
@@ -621,7 +645,7 @@ class Review {
     return L.join('\n').slice(0, 60000);
   }
 
-  // Values of the repo's secret files (key=value lines): a review that quotes one is not posted.
+  // Values of secret keys (password, token…) in the repo's secret files: the comment never carries one.
   secretValues() {
     const files = [...(this.cfg.worktreeFiles ?? []), ...(this.cfg.secretFiles ?? ['.env', '.env.local', 'keystore.properties'])];
     return files.flatMap((f) => {
@@ -630,12 +654,15 @@ class Review {
       } catch {
         return [];
       }
-    }).map((l) => l.match(/^\s*[^#=\s][^=]*=\s*(.*?)\s*$/)?.[1]?.replace(/^["']|["']$/g, '')).filter((v) => v && v.length >= 6);
+    }).map((l) => l.match(/^\s*([^#=\s][^=]*?)\s*=\s*(.*?)\s*$/)).filter((m) => m && /pass|secret|token|pwd|credential|api.?key|private|auth/i.test(m[1]))
+      .map((m) => m[2].replace(/^["']|["']$/g, '')).filter((v) => v.length >= 6);
   }
 
   postComment(body) {
-    const full = `${MARKER}\n${body}`;
-    if (this.secretValues().some((v) => full.includes(v))) die(`the review quotes a value of a secret file, so it is not posted: read ${path.join(this.stateDir, 'report.md')}`);
+    let full = `${MARKER}\n${body}`;
+    const leaked = this.secretValues().filter((v) => full.includes(v));
+    for (const v of leaked) full = full.split(v).join('`[redacted]`');
+    if (leaked.length) log(`redacted ${leaked.length} secret value(s) from the comment; the full report: ${path.join(this.stateDir, 'report.md')}`);
     const file = path.join(this.stateDir, 'comment.md');
     fs.writeFileSync(file, full);
     const gh = (...a) => run('gh', a, { cwd: this.repoRoot, env: this.env });
@@ -657,6 +684,7 @@ const OUTCOME = {
   'needs-author': { icon: '🙋', text: 'Needs the author: what is left is a decision, not a fix', short: 'needs you' },
   stuck: { icon: '⚠️', text: 'Stopped: the fixer changed nothing', short: 'stuck' },
   'fix-failed': { icon: '❌', text: 'Stopped: the fixer failed', short: 'fixer failed' },
+  'review-failed': { icon: '❌', text: 'Stopped: every reviewer failed in a later round', short: 'review failed' },
   'checks-failed': { icon: '❌', text: 'Stopped: checks stayed red after the fix', short: 'checks red' },
   'commit-failed': { icon: '❌', text: 'Stopped: the fix could not be committed', short: 'commit failed' },
   'push-failed': { icon: '❌', text: 'Stopped: the fix could not be pushed', short: 'push failed' },
