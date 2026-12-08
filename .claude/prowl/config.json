@@ -12,12 +12,12 @@
   ],
   "agents": {
     "prowl-reviewer": {
-      "model": "opus",
-      "effort": "high"
+      "model": "sonnet",
+      "effort": "medium"
     },
     "prowl-security-reviewer": {
-      "model": "opus",
-      "effort": "high"
+      "model": "sonnet",
+      "effort": "medium"
     },
     "prowl-tests-reviewer": {
       "model": "sonnet",
