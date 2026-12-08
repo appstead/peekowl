@@ -1,7 +1,6 @@
 <!--
-  Сценарій прогону: ці інструкції отримує кожен рев'юер і фіксер у кожному раунді.
-  Пишіть сюди те, що специфічне для ЦЬОГО репо: на що дивитись, що ігнорувати, правила проєкту.
-  Можна писати українською або англійською.
+  Scenario instructions: every reviewer and the fixer get this text in every round.
+  Write what is specific to THIS repository: what to look at, what to ignore, project rules.
 -->
 
 Focus on what can break for users of this project. Read CLAUDE.md and .claude/rules/ of the
