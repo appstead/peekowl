@@ -274,7 +274,8 @@ async function main() {
   }
   try {
     await review.run();
-    if (!args.dry) fs.writeFileSync(doneMark, new Date().toISOString());
+    // Only a review that ran in full counts as done: an incomplete one runs again next time.
+    if (!args.dry && !['incomplete', 'review-failed'].includes(review.outcome)) fs.writeFileSync(doneMark, new Date().toISOString());
   } finally {
     review.cleanup();
     fs.rmSync(lock, { force: true });
@@ -295,7 +296,10 @@ class Review {
 
   git(...a) {
     // Paths come back unquoted (a non-ASCII name is compared and staged as the real path, not "\320...").
-    return run('git', ['-c', 'core.quotepath=false', ...a], { cwd: this.wt ?? this.repoRoot, env: this.env });
+    // A relative core.hooksPath resolves inside the PR's tree: its post-checkout would run on worktree add. In a
+    // --trust run no hook runs at all.
+    const noHooks = this.args?.trust || a[0] === 'worktree' ? ['-c', 'core.hooksPath=/dev/null'] : [];
+    return run('git', ['-c', 'core.quotepath=false', ...noHooks, ...a], { cwd: this.wt ?? this.repoRoot, env: this.env });
   }
 
   async run() {
@@ -321,6 +325,10 @@ class Review {
       const c = counts(r.findings);
       log(`round ${round}: ${c.blocker} blocker, ${c.major} major, ${c.minor} minor`);
 
+      if (withinUntil(c, sc.until) && r.failedAgents.length) {
+        outcome = 'incomplete';
+        break;
+      }
       if (withinUntil(c, sc.until)) {
         outcome = 'passed';
         break;
@@ -378,7 +386,9 @@ class Review {
     this.wt = dir;
     // Untracked files the checks need (local.properties, .env): copied in only while the fixer and the checks run
     // (copyExtraFiles), so no reviewer ever reads them; never committed.
-    this.extraFiles = (this.cfg.worktreeFiles ?? []).filter((f) => fs.existsSync(path.join(this.repoRoot, f)));
+    this.extraFiles = (this.cfg.worktreeFiles ?? []).filter((f) => this.localFile(f));
+    const missing = (this.cfg.worktreeFiles ?? []).filter((f) => !this.localFile(f));
+    if (missing.length) this.notes.push(`worktreeFiles not found in this checkout or the main one: ${missing.map((f) => `\`${f}\``).join(', ')}; checks that need them will fail.`);
     for (const f of this.extraFiles) {
       const parts = path.normalize(f).split(path.sep);
       if (path.isAbsolute(f) || parts.includes('..')) die(`worktreeFiles entry ${f} must be a path inside the repository`);
@@ -443,14 +453,18 @@ class Review {
       this.notes.push(`Round ${round}: ${why}. The findings shown are from round ${round - 1}.`);
       return null;
     }
-    for (const x of failed) this.notes.push(`Round ${round}: ${x.agent} failed (${x.error}); the round counts the other reviewer only.`);
+    for (const x of failed) this.notes.push(`Round ${round}: ${x.agent} failed (${x.error}); its open blocker and major findings of the last round stay open.`);
 
     const findings = dedupe(results.filter((x) => x.ok).flatMap((x) => (x.value.findings ?? []).map((f) => ({ ...f, agents: [x.agent] }))))
       .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity))
       .map((f, i) => ({ ...f, id: `r${round}.${i + 1}` }));
+    // What a failed reviewer found last round was not re-checked: it stays open rather than dropping out.
+    const failedAgents = failed.map((x) => x.agent);
+    const carried = (this.rounds.at(-1)?.findings ?? []).filter((f) => ['blocker', 'major'].includes(f.severity) && f.agents.some((a) => failedAgents.includes(a)));
+    findings.push(...carried.map((f) => ({ ...f, carried: true })));
     const summaries = results.filter((x) => x.ok).map((x) => ({ agent: x.agent, summary: x.value.summary }));
     const cost = results.reduce((s, x) => s + (x.cost ?? 0), 0);
-    return { findings, summaries, cost };
+    return { findings, summaries, cost, failedAgents };
   }
 
   reviewPrompt({ round, sha, from, diffFile, prev }) {
@@ -515,7 +529,7 @@ class Review {
         if (st && (st.isSymbolicLink() || i === parts.length)) die(`the PR has ${parts.slice(0, i).join('/')} where worktreeFiles entry ${f} goes: not copying over it`);
       }
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-      fs.cpSync(path.join(this.repoRoot, f), path.join(dir, f), { recursive: true });
+      fs.cpSync(this.localFile(f), path.join(dir, f), { recursive: true });
     }
   }
 
@@ -624,6 +638,13 @@ class Review {
     this.git('restore', '--worktree', '--', '.');
     for (const f of this.untracked()) fs.rmSync(path.join(this.wt, f), { recursive: true, force: true });
     return changed;
+  }
+
+  // An untracked local file (local.properties) from this checkout or, run from a linked worktree, the main one.
+  localFile(f) {
+    const common = this.git('rev-parse', '--path-format=absolute', '--git-common-dir').stdout.trim();
+    const roots = [this.repoRoot, ...(path.basename(common) === '.git' ? [path.dirname(common)] : [])];
+    return roots.map((r) => path.join(r, f)).find((p) => fs.existsSync(p));
   }
 
   excludes() {
@@ -810,7 +831,7 @@ class Review {
     const files = [...(this.cfg.worktreeFiles ?? []), ...(this.cfg.secretFiles ?? ['.env', '.env.local', 'keystore.properties'])];
     return files.flatMap((f) => {
       try {
-        return fs.readFileSync(path.join(this.repoRoot, f), 'utf8').split('\n');
+        return fs.readFileSync(this.localFile(f) ?? path.join(this.repoRoot, f), 'utf8').split('\n');
       } catch {
         return [];
       }
@@ -849,6 +870,7 @@ const OUTCOME = {
   'needs-author': { icon: '🙋', text: 'Needs the author: what is left is a decision, not a fix', short: 'needs you' },
   stuck: { icon: '⚠️', text: 'Stopped: the fixer changed nothing', short: 'stuck' },
   'fix-failed': { icon: '❌', text: 'Stopped: the fixer failed', short: 'fixer failed' },
+  incomplete: { icon: '⚠️', text: 'Incomplete: a reviewer did not run, so this is not a pass', short: 'incomplete' },
   'review-failed': { icon: '❌', text: 'Stopped: every reviewer failed in a later round', short: 'review failed' },
   'checks-failed': { icon: '❌', text: 'Stopped: checks stayed red after the fix', short: 'checks red' },
   'commit-failed': { icon: '❌', text: 'Stopped: the fix could not be committed', short: 'commit failed' },
