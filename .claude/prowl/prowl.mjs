@@ -272,6 +272,15 @@ async function main() {
       fs.ftruncateSync(1, 0);
     } catch {}
   }
+  // Ctrl-C or kill: the agents stop, and the worktree (with its copy of local.properties) and the lock go.
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.once(sig, () => {
+      log(`${sig}: stopping`);
+      review.cleanup();
+      fs.rmSync(lock, { force: true });
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    });
+  }
   try {
     await review.run();
     // Only a review that ran in full counts as done: an incomplete one runs again next time.
@@ -414,6 +423,7 @@ class Review {
   }
 
   cleanup() {
+    for (const c of this.children ?? []) c.kill('SIGTERM');
     if (this.wt) run('git', ['worktree', 'remove', '--force', this.wt], { cwd: this.repoRoot });
     if (this.tmpBase) fs.rmSync(this.tmpBase, { recursive: true, force: true });
   }
@@ -662,7 +672,8 @@ class Review {
     const changed = this.git('diff', '--name-only', 'HEAD').stdout.split('\n').filter(Boolean);
     const blocked = changed.filter(isProtected);
     if (blocked.length) this.git('restore', '--source=HEAD', '--staged', '--worktree', '--', ...blocked);
-    const named = new Set(newFiles.map((f) => f.replace(/^\.\//, '')));
+    // Named relative or absolute (the agent's file tools use absolute paths): compared as repository paths.
+    const named = new Set(newFiles.map((f) => path.relative(this.wt, path.resolve(this.wt, f))));
     const stray = this.untracked().filter((f) => !named.has(f) || isProtected(f));
     for (const f of stray) fs.rmSync(path.join(this.wt, f), { force: true });
     blocked.forEach((p) => dropped.blocked.add(p));
@@ -750,8 +761,10 @@ class Review {
           resolve({ code: 1, stdout, stderr: `${stderr}${e.message}` });
         });
         child.stdin.on('error', () => {});
+        (this.children ??= new Set()).add(child);
         child.on('close', (code) => {
           clearTimeout(timer);
+          this.children.delete(child);
           resolve({ code, stdout, stderr });
         });
         child.stdin.end(prompt);
