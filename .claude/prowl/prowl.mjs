@@ -192,6 +192,13 @@ async function main() {
     if (act.code !== 0) die(`cannot tell who pushed to ${pr.headRefName} (${oneLine(act.stderr)}). Add --trust if you have read the PR.`);
     const others = [...new Set(act.stdout.split('\n').filter((l) => l && l !== me))];
     if (others.length) die(`${others.join(', ')} also pushed to ${pr.headRefName}: their code would run on this machine. Add --trust if you have read it.`);
+    // The title and body go to the agents too, and a collaborator can edit them without pushing.
+    const [, owner, name] = new URL(pr.url).pathname.split('/');
+    const q = 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){userContentEdits(first:100){nodes{editor{login}}} timelineItems(itemTypes:[RENAMED_TITLE_EVENT],first:100){nodes{... on RenamedTitleEvent{actor{login}}}}}}}';
+    const ed = gh('api', 'graphql', '-f', `query=${q}`, '-f', `o=${owner}`, '-f', `r=${name}`, '-F', `n=${pr.number}`, '--jq', '.data.repository.pullRequest | (.userContentEdits.nodes[].editor.login?), (.timelineItems.nodes[].actor.login?)');
+    if (ed.code !== 0) die(`cannot tell who edited the text of PR #${pr.number} (${oneLine(ed.stderr)}). Add --trust if you have read it.`);
+    const editors = [...new Set(ed.stdout.split('\n').filter((l) => l && l !== 'null' && l !== me))];
+    if (editors.length) die(`${editors.join(', ')} edited the title or description of PR #${pr.number}: that text goes to the agents. Add --trust if you have read it.`);
   }
 
   if (!args.dry && pr.state !== 'OPEN') return log(`PR #${pr.number} is ${pr.state.toLowerCase()}, skipping`);
@@ -317,8 +324,10 @@ class Review {
     // A merged PR (a dry run of an old one) is already in its base: diff from where the base was before the merge.
     const merged = pr.mergeCommit?.oid;
     if (merged && this.git('cat-file', '-e', `${merged}^1`).code === 0) this.baseTip = this.git('rev-parse', `${merged}^1`).stdout.trim();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `prowl-${pr.number}-`));
-    fs.rmdirSync(dir);
+    // Inside the private (0700) directory mkdtemp made: a path that is free for a moment in a shared /tmp
+    // could be taken by another user's symlink.
+    this.tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), `prowl-${pr.number}-`));
+    const dir = path.join(this.tmpBase, 'wt');
     const add = this.git('worktree', 'add', '--quiet', '--detach', dir, pr.headRefOid);
     if (add.code !== 0) die(`git worktree add failed: ${oneLine(add.stderr)}`);
     this.wt = dir;
@@ -350,6 +359,7 @@ class Review {
 
   cleanup() {
     if (this.wt) run('git', ['worktree', 'remove', '--force', this.wt], { cwd: this.repoRoot });
+    if (this.tmpBase) fs.rmSync(this.tmpBase, { recursive: true, force: true });
   }
 
   // ---- review -------------------------------------------------------------------------------------------------
@@ -433,6 +443,11 @@ class Review {
     const checksTools = [...sc.checks, ...sc.fixerBash].map((c) => `Bash(${c}:*)`);
     let prompt = this.fixPrompt(findings);
     let report = null;
+    const dropped = { blocked: new Set(), stray: new Set() };
+    const noteDropped = () => {
+      if (dropped.blocked.size) this.notes.push(`Round ${round}: the fixer changed ${[...dropped.blocked].map((p) => `\`${p}\``).join(', ')}; that is not committed (protected files are yours to change).`);
+      if (dropped.stray.size) this.notes.push(`Round ${round}: removed, not committed (new files the fixer did not name, or protected): ${[...dropped.stray].map((p) => `\`${p}\``).join(', ')}.`);
+    };
     for (let attempt = 0; ; attempt++) {
       log(`round ${round}: ${sc.fixer} fixing ${findings.length} finding(s)${attempt ? `, attempt ${attempt + 1} after red checks` : ''}`);
       const res = await this.claude({ agent: sc.fixer, opts: sc.fixerOptions ?? {}, prompt, schema: FIX_SCHEMA, tools: [...FIXER_TOOLS, ...checksTools], out: path.join(dir, `${sc.fixer}${attempt ? `-${attempt + 1}` : ''}.json`) });
@@ -446,9 +461,12 @@ class Review {
         .filter((n) => !fixed.includes(n.id));
       const newFiles = [...new Set([...(report?.newFiles ?? []), ...(res.value.newFiles ?? [])])];
       report = { summary: res.value.summary, fixed, notFixed, newFiles, cost: (report?.cost ?? 0) + (res.cost ?? 0) };
+      // The checks see exactly the tree that will be committed: what is not committed is dropped first.
+      this.settle(newFiles, dropped);
       const red = this.runChecks();
       if (!red) break;
       if (attempt + 1 >= sc.checkAttempts) {
+        noteDropped();
         this.notes.push(`Round ${round}: checks still red after the fix, nothing committed:\n\n\`\`\`\n${tail(red, 30)}\n\`\`\``);
         this.git('reset', '--hard', '--quiet');
         this.git('clean', '-fdq', '-e', '.claude', '-e', WORK_DIR, ...this.extraFiles.flatMap((f) => ['-e', f]));
@@ -458,22 +476,11 @@ class Review {
       prompt = `${this.fixPrompt(findings)}\n\nYour previous attempt already edited the files in the working directory, and now these checks fail. Make them pass without undoing the fixes, and report "fixed" and "notFixed" for the findings above:\n\n${red}`;
     }
 
-    // Changes an agent may not make are not committed.
-    const touched = this.git('status', '--porcelain', '--untracked-files=all').stdout.split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, ''));
-    const blocked = touched.filter(isProtected).filter((p) => this.git('ls-files', '--error-unmatch', p).code === 0);
-    if (blocked.length) {
-      this.git('restore', '--source=HEAD', '--staged', '--worktree', '--', ...blocked);
-      this.notes.push(`Round ${round}: the fixer changed ${blocked.map((p) => `\`${p}\``).join(', ')}; that is not committed (protected files are yours to change).`);
-    }
-    // Staged deliberately: changes to tracked files, and only the new files the fixer named as part of the fix.
-    const excludes = [...PROTECTED.map((p) => `:(exclude)${p.replace(/\/$/, '')}`), ':(exclude,glob)**/CLAUDE.md', `:(exclude)${WORK_DIR}`, ...this.extraFiles.map((f) => `:(exclude)${f}`)];
-    this.git('add', '-u', '--', '.', ...excludes);
-    const untracked = this.git('ls-files', '--others', '--exclude-standard', '--', '.', ...excludes).stdout.split('\n').filter(Boolean);
-    const named = new Set((report.newFiles ?? []).map((f) => f.replace(/^\.\//, '')));
-    const added = untracked.filter((f) => named.has(f));
+    noteDropped();
+    // Staged deliberately: changes to tracked files, and the new files the fixer named (settle() removed the rest).
+    this.git('add', '-u', '--', '.', ...this.excludes());
+    const added = this.untracked();
     if (added.length) this.git('add', '--', ...added);
-    const stray = untracked.filter((f) => !named.has(f));
-    if (stray.length) this.notes.push(`Round ${round}: not committed, the fixer did not name them as part of the fix: ${stray.map((f) => `\`${f}\``).join(', ')}.`);
     if (this.git('diff', '--cached', '--quiet').code === 0) {
       if (report.notFixed.length) return { ...report, stop: 'needs-author' };
       this.notes.push(`Round ${round}: the fixer changed nothing and gave no reason.`);
@@ -501,6 +508,28 @@ class Review {
     }
     this.keepLocal();
     return { ...report, commit: sha, pushed: false };
+  }
+
+  excludes() {
+    return [...PROTECTED.map((p) => `:(exclude)${p.replace(/\/$/, '')}`), ':(exclude,glob)**/CLAUDE.md', `:(exclude)${WORK_DIR}`, ...this.extraFiles.map((f) => `:(exclude)${f}`)];
+  }
+
+  // Untracked, not ignored files of the worktree, other than prowl's own and the copied worktreeFiles.
+  untracked() {
+    return this.git('ls-files', '--others', '--exclude-standard', '--', '.', `:(exclude)${WORK_DIR}`, ...this.extraFiles.map((f) => `:(exclude)${f}`)).stdout.split('\n').filter(Boolean);
+  }
+
+  // Leaves in the worktree only what may be committed: protected tracked files back to HEAD, and new files
+  // removed unless the fixer named them and they are not protected.
+  settle(newFiles, dropped) {
+    const changed = this.git('diff', '--name-only', 'HEAD').stdout.split('\n').filter(Boolean);
+    const blocked = changed.filter(isProtected);
+    if (blocked.length) this.git('restore', '--source=HEAD', '--staged', '--worktree', '--', ...blocked);
+    const named = new Set(newFiles.map((f) => f.replace(/^\.\//, '')));
+    const stray = this.untracked().filter((f) => !named.has(f) || isProtected(f));
+    for (const f of stray) fs.rmSync(path.join(this.wt, f), { force: true });
+    blocked.forEach((p) => dropped.blocked.add(p));
+    stray.forEach((p) => dropped.stray.add(p));
   }
 
   keepLocal() {
