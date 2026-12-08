@@ -220,12 +220,13 @@ async function main() {
     }
   };
   // Checked before the log is opened, so a second start does not wipe the log of the review that runs.
-  if (running()) return log(`a review of PR #${pr.number} is already running (pid ${running()}), log: ${logFile}`);
+  if (running()) return log(`a review of PR #${pr.number} is already running (pid ${running()}), log: ${logFile}, lock: ${lock}`);
 
   if (!args.fg) {
-    const fd = fs.openSync(logFile, 'w');
+    // Appended to, not truncated: a review that is already running may be writing to it. Its new owner empties it.
+    const fd = fs.openSync(logFile, 'a');
     const rest = process.argv.slice(2).filter((x) => x !== args.pr);
-    spawn(process.execPath, [SELF, String(pr.number), ...rest, '--fg'], { detached: true, stdio: ['ignore', fd, fd], cwd: repoRoot, env: process.env }).unref();
+    spawn(process.execPath, [SELF, String(pr.number), ...rest, '--fg'], { detached: true, stdio: ['ignore', fd, fd], cwd: repoRoot, env: { ...process.env, PROWL_LOG_OWNER: '1' } }).unref();
     process.stdout.write(`prowl: PR #${pr.number}, scenario "${sc.name}"${args.dry ? ' (dry run)' : ''}, running in background. Log: ${logFile}\n`);
     return;
   }
@@ -234,7 +235,23 @@ async function main() {
   if (!args.force && !args.dry && fs.existsSync(doneMark)) return log(`PR #${pr.number} @ ${pr.headRefOid.slice(0, 7)} was already reviewed with "${sc.name}" (--force to run again)`);
   // Built before the lock: a constructor that fails must not leave running.pid behind.
   const review = new Review({ args, cfg, sc, pr, env, repoRoot, stateDir });
-  fs.writeFileSync(lock, String(process.pid));
+  // Taken with an exclusive create: of two runs started at once, only one gets it.
+  const take = () => {
+    try {
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      return true;
+    } catch (e) {
+      if (e.code !== 'EEXIST' || running()) return false;
+      fs.rmSync(lock, { force: true }); // left by a run that died
+      return take();
+    }
+  };
+  if (!take()) return log(`a review of PR #${pr.number} is already running (pid ${running()}), lock: ${lock}`);
+  if (process.env.PROWL_LOG_OWNER) {
+    try {
+      fs.ftruncateSync(1, 0);
+    } catch {}
+  }
   try {
     await review.run();
     if (!args.dry) fs.writeFileSync(doneMark, new Date().toISOString());
@@ -488,7 +505,7 @@ class Review {
     }
     const fixedOnes = findings.filter((f) => report.fixed.includes(f.id));
     const msg = [`fix(review): address PR review round ${round}`, '', ...(fixedOnes.length ? fixedOnes : findings).map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${oneLine(f.problem).slice(0, 120)}`)].join('\n');
-    const commit = this.git('commit', '--quiet', '-m', msg);
+    const commit = this.git('commit', '--quiet', '-m', this.redact(msg));
     if (commit.code !== 0) {
       this.notes.push(`Round ${round}: git commit failed (a pre-commit hook?): ${oneLine(tail(commit.stderr + commit.stdout, 5))}`);
       return { ...report, stop: 'commit-failed' };
@@ -687,11 +704,15 @@ class Review {
       .map((m) => m[2].replace(/^["']|["']$/g, '')).filter((v) => v.length >= 6);
   }
 
+  // Everything prowl publishes (the comment, fix commit messages) goes through this.
+  redact(text) {
+    const leaked = this.secretValues().filter((v) => text.includes(v));
+    if (leaked.length) log(`redacted ${leaked.length} secret value(s) from what is published; the full report: ${path.join(this.stateDir, 'report.md')}`);
+    return leaked.reduce((t, v) => t.split(v).join('`[redacted]`'), text);
+  }
+
   postComment(body) {
-    let full = `${MARKER}\n${body}`;
-    const leaked = this.secretValues().filter((v) => full.includes(v));
-    for (const v of leaked) full = full.split(v).join('`[redacted]`');
-    if (leaked.length) log(`redacted ${leaked.length} secret value(s) from the comment; the full report: ${path.join(this.stateDir, 'report.md')}`);
+    const full = this.redact(`${MARKER}\n${body}`);
     const file = path.join(this.stateDir, 'comment.md');
     fs.writeFileSync(file, full);
     const gh = (...a) => run('gh', a, { cwd: this.repoRoot, env: this.env });
