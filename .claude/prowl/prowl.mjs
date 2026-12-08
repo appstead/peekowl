@@ -29,7 +29,8 @@ const LABEL = { blocker: 'Blocker', major: 'Major', minor: 'Minor' };
 // Files no agent's fix may change: the next Claude session loads them, or they run on your machine.
 // The build wrappers are here too: the checks run them, so a fixer that rewrote one would run its own code.
 const PROTECTED = ['.claude/', '.mcp.json', '.husky/', '.githooks/', '.github/workflows/', '.vscode/', 'gradlew', 'gradlew.bat', 'gradle/wrapper/', 'mvnw', 'mvnw.cmd', '.mvn/'];
-const isProtected = (p) => PROTECTED.some((x) => p === x.replace(/\/$/, '') || p.startsWith(x)) || path.basename(p) === 'CLAUDE.md';
+// A directory entry covers what is under it; a file entry is that file only (gradlewrapper is not gradlew).
+const isProtected = (p) => PROTECTED.some((x) => (x.endsWith('/') ? p === x.slice(0, -1) || p.startsWith(x) : p === x)) || path.basename(p) === 'CLAUDE.md';
 
 const SCENARIO_DEFAULTS = {
   description: '',
@@ -135,8 +136,8 @@ function parseArgs(argv) {
   return a;
 }
 
-function loadConfig(name) {
-  const file = path.join(HERE, 'config.json');
+function loadConfig(name, dir = HERE) {
+  const file = path.join(dir, 'config.json');
   let cfg;
   try {
     cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -151,7 +152,7 @@ function loadConfig(name) {
   if (!Number.isInteger(sc.rounds) || sc.rounds < 1) die(`scenario ${scenarioName}: rounds must be 1 or more`);
   if (typeof sc.parallel !== 'boolean') die(`scenario ${scenarioName}: parallel must be true or false`);
   for (const s of [...sc.fix, ...Object.keys(sc.until ?? {})]) if (!SEVERITIES.includes(s)) die(`scenario ${scenarioName}: unknown severity "${s}"`);
-  const instr = path.resolve(HERE, sc.instructions);
+  const instr = path.resolve(dir, sc.instructions);
   sc.instructionsText = fs.existsSync(instr) ? fs.readFileSync(instr, 'utf8').trim() : '';
   return { cfg, sc };
 }
@@ -602,7 +603,8 @@ class Review {
     // Without matching ids, every finding the fixer did not leave: a commit never claims to address a finding it left.
     const fixedOnes = findings.filter((f) => report.fixed.includes(f.id));
     const listed = fixedOnes.length ? fixedOnes : findings.filter((f) => !report.notFixed.some((n) => n.id === f.id));
-    const msg = [`fix: address PR review round ${round}`, ...(listed.length ? [''] : []), ...listed.map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${oneLine(f.problem).slice(0, 120)}`)].join('\n');
+    // Redacted before it is cut: a secret or path cut in half would no longer match, and half of it would be published.
+    const msg = [`fix: address PR review round ${round}`, ...(listed.length ? [''] : []), ...listed.map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${this.redact(oneLine(f.problem)).slice(0, 120)}`)].join('\n');
     // In a --trust run your git hooks (a pre-commit build or test) would run code the fixer wrote: skipped there.
     const commit = this.git('commit', '--quiet', ...(this.args.trust ? ['--no-verify'] : []), '-m', this.redact(msg));
     if (commit.code !== 0) {
@@ -836,7 +838,7 @@ class Review {
     // attribution: false, for a repo whose PR texts may not name an AI assistant: no tool or cost in the footer.
     const credit = this.cfg.attribution !== false;
     L.push('', '---', `<sub>${credit ? 'prowl · local Claude Code review' : 'prowl'} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')}${credit && cost ? ` · $${cost.toFixed(2)} API-equivalent` : ''} · re-run: \`/prowl ${this.pr.number}\`</sub>`);
-    return L.join('\n').slice(0, 60000);
+    return L.join('\n');
   }
 
   // Values of secret keys (password, token…) in the repo's secret files: the comment never carries one.
@@ -861,7 +863,8 @@ class Review {
   }
 
   postComment(body) {
-    const full = this.redact(`${MARKER}\n${body}`);
+    // GitHub takes up to 65536 characters; cut after redact(), which a cut-off secret would slip past.
+    const full = this.redact(`${MARKER}\n${body}`).slice(0, 60000);
     const file = path.join(this.stateDir, 'comment.md');
     fs.writeFileSync(file, full);
     const gh = (...a) => run('gh', a, { cwd: this.repoRoot, env: this.env });
@@ -914,8 +917,20 @@ function dedupe(findings) {
   return out;
 }
 
-main().catch((e) => {
-  log(`ERROR: ${e instanceof Stop ? e.message : e.stack}`);
-  notify('prowl failed', e.message);
-  process.exit(1);
-});
+export { Stop, parseArgs, loadConfig, Review, isProtected, counts, withinUntil, near, dedupe, OUTCOME, SCENARIO_DEFAULTS, PROTECTED, MARKER };
+
+// Run only as a script: the tests import this file.
+const isMain = (() => {
+  try {
+    return fs.realpathSync(process.argv[1]) === SELF;
+  } catch {
+    return false;
+  }
+})();
+if (isMain) {
+  main().catch((e) => {
+    log(`ERROR: ${e instanceof Stop ? e.message : e.stack}`);
+    notify('prowl failed', e.message);
+    process.exit(1);
+  });
+}
