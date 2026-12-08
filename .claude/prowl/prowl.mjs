@@ -82,8 +82,6 @@ const FIX_SCHEMA = {
 // keystore.properties into a public comment, and a bare `Write` would write anywhere.
 const REVIEWER_TOOLS = ['Read(./**)', 'Grep(./**)', 'Glob(./**)'];
 const FIXER_TOOLS = [...REVIEWER_TOOLS, 'Edit(./**)', 'Write(./**)', 'MultiEdit(./**)'];
-// Inside the worktree, never committed: the diff the reviewers read.
-const WORK_DIR = '.prowl-review';
 
 // ---- small helpers ----------------------------------------------------------------------------------------------
 const stamp = () => new Date().toTimeString().slice(0, 8);
@@ -235,15 +233,20 @@ async function main() {
   if (!args.force && !args.dry && fs.existsSync(doneMark)) return log(`PR #${pr.number} @ ${pr.headRefOid.slice(0, 7)} was already reviewed with "${sc.name}" (--force to run again)`);
   // Built before the lock: a constructor that fails must not leave running.pid behind.
   const review = new Review({ args, cfg, sc, pr, env, repoRoot, stateDir });
-  // Taken with an exclusive create: of two runs started at once, only one gets it.
+  // Of two runs started at once only one gets it: the lock appears already holding its pid (a link of a written
+  // file is atomic), so the other never reads it empty and takes it for one left by a dead run.
   const take = () => {
+    const mine = `${lock}.${process.pid}`;
+    fs.writeFileSync(mine, String(process.pid));
     try {
-      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
+      fs.linkSync(mine, lock);
       return true;
     } catch (e) {
       if (e.code !== 'EEXIST' || running()) return false;
       fs.rmSync(lock, { force: true }); // left by a run that died
       return take();
+    } finally {
+      fs.rmSync(mine, { force: true });
     }
   };
   if (!take()) return log(`a review of PR #${pr.number} is already running (pid ${running()}), lock: ${lock}`);
@@ -334,6 +337,8 @@ class Review {
   // A worktree of the PR head, so the author's checkout stays as it is.
   checkout() {
     const { pr } = this;
+    // refs/pull/N/head exists on the base repository for fork PRs too; the branch name only for this repo's own.
+    if (this.git('cat-file', '-e', `${pr.headRefOid}^{commit}`).code !== 0) this.git('fetch', '--quiet', '--no-tags', 'origin', `refs/pull/${pr.number}/head`);
     if (this.git('cat-file', '-e', `${pr.headRefOid}^{commit}`).code !== 0) this.git('fetch', '--quiet', '--no-tags', 'origin', pr.headRefName);
     if (this.git('cat-file', '-e', `${pr.headRefOid}^{commit}`).code !== 0) die(`commit ${pr.headRefOid} is not available locally (pushed from another machine?)`);
     // Into a ref of its own: FETCH_HEAD of the shared checkout can be overwritten by any other fetch meanwhile.
@@ -353,6 +358,14 @@ class Review {
     // Untracked files the checks need (local.properties, .env): copied in, never committed.
     this.extraFiles = (this.cfg.worktreeFiles ?? []).filter((f) => fs.existsSync(path.join(this.repoRoot, f)));
     for (const f of this.extraFiles) {
+      // The PR's tree is not ours: a committed file or symlink on the way would redirect the copy outside it.
+      const parts = path.normalize(f).split(path.sep);
+      if (path.isAbsolute(f) || parts.includes('..')) die(`worktreeFiles entry ${f} must be a path inside the repository`);
+      for (let i = 1; i <= parts.length; i++) {
+        const p = path.join(dir, ...parts.slice(0, i));
+        const st = fs.lstatSync(p, { throwIfNoEntry: false });
+        if (st && (st.isSymbolicLink() || i === parts.length)) die(`the PR has ${parts.slice(0, i).join('/')} where worktreeFiles entry ${f} goes: not copying over it`);
+      }
       fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
       fs.cpSync(path.join(this.repoRoot, f), path.join(dir, f), { recursive: true });
     }
@@ -388,16 +401,18 @@ class Review {
     const from = this.git('merge-base', this.baseTip, sha).stdout.trim() || this.baseTip;
     const diff = this.git('--no-pager', 'diff', '--no-color', '--no-ext-diff', from, sha).stdout;
     fs.writeFileSync(path.join(dir, 'diff.patch'), diff);
-    // The agents may read only their worktree, so their copy of the diff lives there.
-    const diffFile = `./${WORK_DIR}/r${round}.diff`;
-    fs.mkdirSync(path.join(this.wt, WORK_DIR), { recursive: true });
-    fs.writeFileSync(path.join(this.wt, diffFile), diff);
+    // Outside the PR's tree (a path in it could be the PR's own symlink), in prowl's private directory, and
+    // readable by the reviewers through one exact rule.
+    const reviewDir = path.join(this.tmpBase, 'review');
+    fs.mkdirSync(reviewDir, { recursive: true });
+    const diffFile = path.join(reviewDir, `r${round}.diff`);
+    fs.writeFileSync(diffFile, diff, { flag: 'wx' });
     const prev = this.rounds.at(-1);
     const prompt = this.reviewPrompt({ round, sha, from, diffFile, prev });
 
     log(`round ${round}: ${this.sc.reviewers.map(agentName).join(' + ')} reviewing ${sha.slice(0, 7)} in parallel`);
     const results = await Promise.all(this.sc.reviewers.map((rv) => this.claude({
-      agent: agentName(rv), opts: rv, prompt, schema: VERDICT_SCHEMA, tools: REVIEWER_TOOLS, out: path.join(dir, `${agentName(rv)}.json`),
+      agent: agentName(rv), opts: rv, prompt, schema: VERDICT_SCHEMA, tools: [...REVIEWER_TOOLS, `Read(/${reviewDir}/**)`], out: path.join(dir, `${agentName(rv)}.json`),
     })));
     const failed = results.filter((x) => !x.ok);
     if (failed.length === results.length) {
@@ -492,21 +507,17 @@ class Review {
         noteDropped();
         this.notes.push(`Round ${round}: checks still red after the fix, nothing committed:\n\n\`\`\`\n${tail(red, 30)}\n\`\`\``);
         this.git('reset', '--hard', '--quiet');
-        this.git('clean', '-fdq', '-e', '.claude', '-e', WORK_DIR, ...this.extraFiles.flatMap((f) => ['-e', f]));
+        this.git('clean', '-fdq', '-e', '.claude', ...this.extraFiles.flatMap((f) => ['-e', f]));
         return { ...report, stop: 'checks-failed' };
       }
+      // The next attempt starts from the staged fix, not from what the red checks wrote.
+      this.dropCheckOutput(round);
       // Each attempt is a new session: it needs the findings, the rules and the output format again.
       prompt = `${this.fixPrompt(findings)}\n\nYour previous attempt already edited the files in the working directory, and now these checks fail. Make them pass without undoing the fixes, and report "fixed" and "notFixed" for the findings above:\n\n${red}`;
     }
 
     noteDropped();
-    // What the checks wrote (build code may create a workflow or a hook) is dropped: the commit is the staged fix.
-    const byChecks = [...this.git('diff', '--name-only').stdout.split('\n').filter(Boolean), ...this.untracked()];
-    if (byChecks.length) {
-      this.git('restore', '--worktree', '--', '.');
-      for (const f of this.untracked()) fs.rmSync(path.join(this.wt, f), { force: true });
-      this.notes.push(`Round ${round}: the checks changed ${byChecks.map((p) => `\`${p}\``).join(', ')}; that is not committed.`);
-    }
+    this.dropCheckOutput(round);
     if (this.git('diff', '--cached', '--quiet').code === 0) {
       if (report.notFixed.length) return { ...report, stop: 'needs-author' };
       this.notes.push(`Round ${round}: the fixer changed nothing and gave no reason.`);
@@ -536,13 +547,23 @@ class Review {
     return { ...report, commit: sha, pushed: false };
   }
 
+  // What the checks wrote (build code may create a workflow or a hook) is dropped: the worktree goes back to the
+  // staged fix. Ignored output (build/) stays.
+  dropCheckOutput(round) {
+    const byChecks = [...this.git('diff', '--name-only').stdout.split('\n').filter(Boolean), ...this.untracked()];
+    if (!byChecks.length) return;
+    this.git('restore', '--worktree', '--', '.');
+    for (const f of this.untracked()) fs.rmSync(path.join(this.wt, f), { force: true });
+    this.notes.push(`Round ${round}: the checks changed ${byChecks.map((p) => `\`${p}\``).join(', ')}; that is not committed.`);
+  }
+
   excludes() {
-    return [...PROTECTED.map((p) => `:(exclude)${p.replace(/\/$/, '')}`), ':(exclude,glob)**/CLAUDE.md', `:(exclude)${WORK_DIR}`, ...this.extraFiles.map((f) => `:(exclude)${f}`)];
+    return [...PROTECTED.map((p) => `:(exclude)${p.replace(/\/$/, '')}`), ':(exclude,glob)**/CLAUDE.md', ...this.extraFiles.map((f) => `:(exclude)${f}`)];
   }
 
   // Untracked, not ignored files of the worktree, other than prowl's own and the copied worktreeFiles.
   untracked() {
-    return this.git('ls-files', '--others', '--exclude-standard', '--', '.', `:(exclude)${WORK_DIR}`, ...this.extraFiles.map((f) => `:(exclude)${f}`)).stdout.split('\n').filter(Boolean);
+    return this.git('ls-files', '--others', '--exclude-standard', '--', '.', ...this.extraFiles.map((f) => `:(exclude)${f}`)).stdout.split('\n').filter(Boolean);
   }
 
   // Leaves in the worktree only what may be committed: protected tracked files back to HEAD, and new files
