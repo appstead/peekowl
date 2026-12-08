@@ -36,6 +36,7 @@
         "prowl-reviewer",
         "prowl-security-reviewer"
       ],
+      "parallel": true,
       "fixer": "prowl-fixer",
       "fix": [
         "blocker",

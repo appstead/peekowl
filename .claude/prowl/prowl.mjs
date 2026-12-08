@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // prowl: local Claude Code PR review on the PR author's machine and Claude subscription.
-// A scenario (config.json) runs 1-2 reviewer agents in parallel, each in its own `claude -p` session with a
+// A scenario (config.json) runs 1-2 reviewer agents, in parallel or one after another, each in its own `claude -p` session with a
 // structured verdict (blocker / major / minor). Until the findings are within the scenario's `until`, or its rounds
 // run out, a fixer agent fixes the blocking ones in a worktree of the PR head, the checks run, and the fix is
 // committed and pushed to the PR branch; the next round reviews the PR again and checks the last round's findings
@@ -38,6 +38,7 @@ const SCENARIO_DEFAULTS = {
   description: '',
   instructions: 'scenario.md',
   reviewers: ['prowl-reviewer'],
+  parallel: true,
   fixer: 'prowl-fixer',
   fix: ['blocker', 'major'],
   rounds: 3,
@@ -151,6 +152,7 @@ function loadConfig(name) {
   const sc = { ...SCENARIO_DEFAULTS, ...raw, name: scenarioName };
   if (!Array.isArray(sc.reviewers) || sc.reviewers.length < 1) die(`scenario ${scenarioName}: give at least one reviewer`);
   if (!Number.isInteger(sc.rounds) || sc.rounds < 1) die(`scenario ${scenarioName}: rounds must be 1 or more`);
+  if (typeof sc.parallel !== 'boolean') die(`scenario ${scenarioName}: parallel must be true or false`);
   for (const s of [...sc.fix, ...Object.keys(sc.until ?? {})]) if (!SEVERITIES.includes(s)) die(`scenario ${scenarioName}: unknown severity "${s}"`);
   const instr = path.resolve(HERE, sc.instructions);
   sc.instructionsText = fs.existsSync(instr) ? fs.readFileSync(instr, 'utf8').trim() : '';
@@ -295,7 +297,8 @@ class Review {
   }
 
   git(...a) {
-    return run('git', a, { cwd: this.wt ?? this.repoRoot, env: this.env });
+    // Paths come back unquoted (a non-ASCII name is compared and staged as the real path, not "\320...").
+    return run('git', ['-c', 'core.quotepath=false', ...a], { cwd: this.wt ?? this.repoRoot, env: this.env });
   }
 
   async run() {
@@ -426,10 +429,14 @@ class Review {
     const prev = this.rounds.at(-1);
     const prompt = this.reviewPrompt({ round, sha, from, diffFile, prev });
 
-    log(`round ${round}: ${this.sc.reviewers.map(agentName).join(' + ')} reviewing ${sha.slice(0, 7)} in parallel`);
-    const results = await Promise.all(this.sc.reviewers.map((rv) => this.claude({
+    log(`round ${round}: ${this.sc.reviewers.map(agentName).join(' + ')} reviewing ${sha.slice(0, 7)} ${this.sc.parallel ? 'in parallel' : 'one after another'}`);
+    const review = (rv) => this.claude({
       agent: agentName(rv), opts: rv, prompt, schema: VERDICT_SCHEMA, tools: [...REVIEWER_TOOLS, `Read(/${reviewDir}/**)`], out: path.join(dir, `${agentName(rv)}.json`),
-    })));
+    });
+    // One after another: half the load on the subscription at a time, twice the wall time.
+    const results = [];
+    if (this.sc.parallel) results.push(...(await Promise.all(this.sc.reviewers.map(review))));
+    else for (const rv of this.sc.reviewers) results.push(await review(rv));
     const failed = results.filter((x) => !x.ok);
     if (failed.length === results.length) {
       const why = `every reviewer failed: ${failed.map((x) => `${x.agent}: ${x.error}`).join('; ')}`;
@@ -586,7 +593,9 @@ class Review {
     log(`round ${round}: committed ${sha.slice(0, 7)}`);
 
     if (this.push) {
-      const p = this.git('push', '--quiet', 'origin', `HEAD:refs/heads/${this.pr.headRefName}`);
+      // Only onto the commit that was reviewed (the fix's parent): a branch rewound or deleted meanwhile is not
+      // restored. The lease makes the check atomic; the push itself is still a fast-forward.
+      const p = this.git('push', '--quiet', `--force-with-lease=refs/heads/${this.pr.headRefName}:${this.git('rev-parse', 'HEAD^').stdout.trim()}`, 'origin', `HEAD:refs/heads/${this.pr.headRefName}`);
       if (p.code !== 0) {
         this.notes.push(`Round ${round}: push to ${this.pr.headRefName} failed (did the branch move?): ${oneLine(tail(p.stderr, 5))}`);
         this.keepLocal();
@@ -703,10 +712,13 @@ class Review {
       const res = await new Promise((resolve) => {
         // No agent gets the GitHub token: what it writes is posted publicly, and the fixer runs the PR's code.
         const { GH_TOKEN, GITHUB_TOKEN, ...env } = this.env;
-        const child = spawn(this.claudeBin, argv, { cwd: this.wt, env: { ...env, PROWL_RUNNING: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+        const child = spawn(this.claudeBin, argv, { cwd: this.wt, env: { ...env, PROWL_RUNNING: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
         const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
+        // Decoded as a stream: a multi-byte character split across two chunks stays whole.
+        child.stdout.setEncoding('utf8');
+        child.stderr.setEncoding('utf8');
         child.stdout.on('data', (d) => (stdout += d));
         child.stderr.on('data', (d) => (stderr += d));
         // A failed spawn (ENOENT) or a claude that exits before reading stdin (EPIPE) is a failed attempt, not a crash
