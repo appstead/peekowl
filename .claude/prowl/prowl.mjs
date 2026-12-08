@@ -29,9 +29,6 @@ const LABEL = { blocker: 'Blocker', major: 'Major', minor: 'Minor' };
 // Files no agent's fix may change: the next Claude session loads them, or they run on your machine.
 // The build wrappers are here too: the checks run them, so a fixer that rewrote one would run its own code.
 const PROTECTED = ['.claude/', '.mcp.json', '.husky/', '.githooks/', '.github/workflows/', '.vscode/', 'gradlew', 'gradlew.bat', 'gradle/wrapper/', 'mvnw', 'mvnw.cmd', '.mvn/'];
-// Build logic the checks execute. A fixer's change to it in a --trust run (text you did not write steered the
-// fixer) stops for the author instead of being run.
-const BUILD_LOGIC = /(^|\/)((build|settings)\.gradle(\.kts)?|gradle\.properties|package\.json|Makefile|pom\.xml)$|^(buildSrc|gradle)\//;
 const isProtected = (p) => PROTECTED.some((x) => p === x.replace(/\/$/, '') || p.startsWith(x)) || path.basename(p) === 'CLAUDE.md';
 
 const SCENARIO_DEFAULTS = {
@@ -188,21 +185,21 @@ async function main() {
 
   // Someone else's PR runs their code here (checks) and feeds their text to agents with your tools: only with --trust.
   const me = cfg.github?.account || gh('api', 'user', '--jq', '.login').stdout.trim();
-  if (pr.author?.login && pr.author.login !== me && !args.trust) die(`PR #${pr.number} is by ${pr.author.login}, not ${me}: its code would run on this machine. Add --trust if you have read it.`);
+  if (pr.author?.login && pr.author.login !== me && !args.trust) die(`PR #${pr.number} is by ${pr.author.login}, not ${me}: a normal run would build its code here. Add --trust to review it anyway: nothing is then built or pushed, fixes stay on a local branch.`);
   // Who opened the PR is not who wrote its head: anyone who pushed to the branch is checked too.
   if (!args.trust) {
-    if (pr.isCrossRepository) die(`PR #${pr.number} comes from a fork, whose pushes prowl cannot check. Add --trust if you have read it.`);
+    if (pr.isCrossRepository) die(`PR #${pr.number} comes from a fork, whose pushes prowl cannot check. Add --trust to review it anyway: nothing is then built or pushed, fixes stay on a local branch.`);
     const act = gh('api', '--paginate', `repos/{owner}/{repo}/activity?ref=refs/heads/${encodeURIComponent(pr.headRefName)}&per_page=100`, '--jq', '.[].actor.login // empty');
-    if (act.code !== 0) die(`cannot tell who pushed to ${pr.headRefName} (${oneLine(act.stderr)}). Add --trust if you have read the PR.`);
+    if (act.code !== 0) die(`cannot tell who pushed to ${pr.headRefName} (${oneLine(act.stderr)}). Add --trust to review it anyway: nothing is then built or pushed, fixes stay on a local branch.`);
     const others = [...new Set(act.stdout.split('\n').filter((l) => l && l !== me))];
-    if (others.length) die(`${others.join(', ')} also pushed to ${pr.headRefName}: their code would run on this machine. Add --trust if you have read it.`);
+    if (others.length) die(`${others.join(', ')} also pushed to ${pr.headRefName}: a normal run would build their code here. Add --trust to review it anyway: nothing is then built or pushed, fixes stay on a local branch.`);
     // The title and body go to the agents too, and a collaborator can edit them without pushing.
     const [, owner, name] = new URL(pr.url).pathname.split('/');
     const q = 'query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){userContentEdits(first:100){nodes{editor{login}}} timelineItems(itemTypes:[RENAMED_TITLE_EVENT],first:100){nodes{... on RenamedTitleEvent{actor{login}}}}}}}';
     const ed = gh('api', 'graphql', '-f', `query=${q}`, '-f', `o=${owner}`, '-f', `r=${name}`, '-F', `n=${pr.number}`, '--jq', '.data.repository.pullRequest | (.userContentEdits.nodes[].editor.login?), (.timelineItems.nodes[].actor.login?)');
-    if (ed.code !== 0) die(`cannot tell who edited the text of PR #${pr.number} (${oneLine(ed.stderr)}). Add --trust if you have read it.`);
+    if (ed.code !== 0) die(`cannot tell who edited the text of PR #${pr.number} (${oneLine(ed.stderr)}). Add --trust to review it anyway: nothing is then built or pushed, fixes stay on a local branch.`);
     const editors = [...new Set(ed.stdout.split('\n').filter((l) => l && l !== 'null' && l !== me))];
-    if (editors.length) die(`${editors.join(', ')} edited the title or description of PR #${pr.number}: that text goes to the agents. Add --trust if you have read it.`);
+    if (editors.length) die(`${editors.join(', ')} edited the title or description of PR #${pr.number}: that text steers the agents. Add --trust to review it anyway: nothing is then built or pushed, fixes stay on a local branch.`);
   }
 
   if (!args.dry && pr.state !== 'OPEN') return log(`PR #${pr.number} is ${pr.state.toLowerCase()}, skipping`);
@@ -373,7 +370,8 @@ class Review {
     if (merged && this.git('cat-file', '-e', `${merged}^1`).code === 0) this.baseTip = this.git('rev-parse', `${merged}^1`).stdout.trim();
     // Inside the private (0700) directory mkdtemp made: a path that is free for a moment in a shared /tmp
     // could be taken by another user's symlink.
-    this.tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), `prowl-${pr.number}-`));
+    // Resolved (macOS /var is /private/var): agents and tools report this path, and redact() must match it.
+    this.tmpBase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `prowl-${pr.number}-`)));
     const dir = path.join(this.tmpBase, 'wt');
     const add = this.git('worktree', 'add', '--quiet', '--detach', dir, pr.headRefOid);
     if (add.code !== 0) die(`git worktree add failed: ${oneLine(add.stderr)}`);
@@ -546,20 +544,13 @@ class Review {
       report = { summary: res.value.summary, fixed, notFixed, newFiles, cost: (report?.cost ?? 0) + (res.cost ?? 0) };
       // The checks see exactly the tree that will be committed: what is not committed is dropped first.
       this.settle(newFiles, dropped);
-      if (this.args.trust) {
-        const build = [...this.git('diff', '--name-only', 'HEAD').stdout.split('\n').filter(Boolean), ...this.untracked()].filter((f) => BUILD_LOGIC.test(f));
-        if (build.length) {
-          noteDropped();
-          this.notes.push(`Round ${round}: the fixer changed build logic (${build.map((p) => `\`${p}\``).join(', ')}). In a --trust run that is neither run nor committed: make that change yourself if it is right.`);
-          this.git('reset', '--hard', '--quiet');
-          this.git('clean', '-fdq', '-e', '.claude', ...this.extraFiles.flatMap((f) => ['-e', f]));
-          return { ...report, stop: 'needs-author' };
-        }
-      }
       // Staged before the checks: the index holds the fix, and whatever the checks then write is not part of it.
       this.git('add', '-u', '--', '.', ...this.excludes());
       const named = this.untracked();
       if (named.length) this.git('add', '--', ...named);
+      // In a --trust run text you did not write steered the fixer, and the tests run any code it wrote: nothing
+      // of it is built or pushed. It is committed on a local branch for you to read first.
+      if (this.args.trust) break;
       const red = this.runChecks();
       if (!red) break;
       if (attempt + 1 >= sc.checkAttempts) {
@@ -583,7 +574,7 @@ class Review {
       return { ...report, stop: 'stuck' };
     }
     const fixedOnes = findings.filter((f) => report.fixed.includes(f.id));
-    const msg = [`fix(review): address PR review round ${round}`, '', ...(fixedOnes.length ? fixedOnes : findings).map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${oneLine(f.problem).slice(0, 120)}`)].join('\n');
+    const msg = [`fix: address PR review round ${round}`, '', ...(fixedOnes.length ? fixedOnes : findings).map((f) => `- [${f.severity}] ${f.file ?? ''}${f.line ? `:${f.line}` : ''} ${oneLine(f.problem).slice(0, 120)}`)].join('\n');
     const commit = this.git('commit', '--quiet', '-m', this.redact(msg));
     if (commit.code !== 0) {
       this.notes.push(`Round ${round}: git commit failed (a pre-commit hook?): ${oneLine(tail(commit.stderr + commit.stdout, 5))}`);
@@ -592,6 +583,11 @@ class Review {
     const sha = this.git('rev-parse', 'HEAD').stdout.trim();
     log(`round ${round}: committed ${sha.slice(0, 7)}`);
 
+    if (this.args.trust) {
+      this.keepLocal();
+      this.notes.push(`Round ${round}: a --trust run neither builds nor pushes what the fixer wrote. It is on \`${this.localBranch}\`: read it, run the checks yourself, then push it.`);
+      return { ...report, commit: sha, pushed: false, stop: 'needs-author' };
+    }
     if (this.push) {
       // Only onto the commit that was reviewed (the fix's parent): a branch rewound or deleted meanwhile is not
       // restored. The lease makes the check atomic; the push itself is still a fast-forward.
