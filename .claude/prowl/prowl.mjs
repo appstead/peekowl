@@ -186,7 +186,7 @@ async function main() {
   // Who opened the PR is not who wrote its head: anyone who pushed to the branch is checked too.
   if (!args.trust) {
     if (pr.isCrossRepository) die(`PR #${pr.number} comes from a fork, whose pushes prowl cannot check. Add --trust if you have read it.`);
-    const act = gh('api', '--paginate', `repos/{owner}/{repo}/activity?ref=refs/heads/${encodeURIComponent(pr.headRefName)}&per_page=100`, '--jq', '.[].actor.login');
+    const act = gh('api', '--paginate', `repos/{owner}/{repo}/activity?ref=refs/heads/${encodeURIComponent(pr.headRefName)}&per_page=100`, '--jq', '.[].actor.login // empty');
     if (act.code !== 0) die(`cannot tell who pushed to ${pr.headRefName} (${oneLine(act.stderr)}). Add --trust if you have read the PR.`);
     const others = [...new Set(act.stdout.split('\n').filter((l) => l && l !== me))];
     if (others.length) die(`${others.join(', ')} also pushed to ${pr.headRefName}: their code would run on this machine. Add --trust if you have read it.`);
@@ -243,7 +243,20 @@ async function main() {
       return true;
     } catch (e) {
       if (e.code !== 'EEXIST' || running()) return false;
-      fs.rmSync(lock, { force: true }); // left by a run that died
+      // Left by a run that died. Only one run clears it: another one doing the same could remove the fresh
+      // lock of whoever cleared it first.
+      const clearing = `${lock}.clearing`;
+      try {
+        fs.writeFileSync(clearing, String(process.pid), { flag: 'wx' });
+      } catch {
+        return false;
+      }
+      try {
+        if (running()) return false;
+        fs.rmSync(lock, { force: true });
+      } finally {
+        fs.rmSync(clearing, { force: true });
+      }
       return take();
     } finally {
       fs.rmSync(mine, { force: true });
@@ -508,7 +521,7 @@ class Review {
     };
     for (let attempt = 0; ; attempt++) {
       log(`round ${round}: ${sc.fixer} fixing ${findings.length} finding(s)${attempt ? `, attempt ${attempt + 1} after red checks` : ''}`);
-      const res = await this.claude({ agent: sc.fixer, opts: sc.fixerOptions ?? {}, prompt, schema: FIX_SCHEMA, tools: [...FIXER_TOOLS, ...checksTools], out: path.join(dir, `${sc.fixer}${attempt ? `-${attempt + 1}` : ''}.json`) });
+      const res = await this.claude({ agent: sc.fixer, opts: sc.fixerOptions ?? {}, prompt, schema: FIX_SCHEMA, tools: [...FIXER_TOOLS, ...checksTools], onRetry: () => this.resetToIndex(), out: path.join(dir, `${sc.fixer}${attempt ? `-${attempt + 1}` : ''}.json`) });
       if (!res.ok) {
         this.notes.push(`Round ${round}: the fixer failed (${res.error}).`);
         return { stop: 'fix-failed' };
@@ -574,11 +587,18 @@ class Review {
   // What the checks wrote (build code may create a workflow or a hook) is dropped: the worktree goes back to the
   // staged fix. Ignored output (build/) stays.
   dropCheckOutput(round) {
-    const byChecks = [...this.git('diff', '--name-only').stdout.split('\n').filter(Boolean), ...this.untracked()];
+    const byChecks = this.resetToIndex();
     if (!byChecks.length) return;
-    this.git('restore', '--worktree', '--', '.');
-    for (const f of this.untracked()) fs.rmSync(path.join(this.wt, f), { force: true });
     this.notes.push(`Round ${round}: the checks changed ${byChecks.map((p) => `\`${p}\``).join(', ')}; that is not committed.`);
+  }
+
+  // Back to what is staged: the fix so far, without what was written since. Returns what it undid.
+  resetToIndex() {
+    const changed = [...this.git('diff', '--name-only').stdout.split('\n').filter(Boolean), ...this.untracked()];
+    if (!changed.length) return changed;
+    this.git('restore', '--worktree', '--', '.');
+    for (const f of this.untracked()) fs.rmSync(path.join(this.wt, f), { recursive: true, force: true });
+    return changed;
   }
 
   excludes() {
@@ -641,7 +661,7 @@ class Review {
   }
 
   // ---- claude -----------------------------------------------------------------------------------------------
-  async claude({ agent, opts, prompt, schema, tools, out }) {
+  async claude({ agent, opts, prompt, schema, tools, out, onRetry }) {
     const def = this.agentDef(agent);
     const o = { model: def.model, ...(this.cfg.agents?.[agent] ?? {}), ...(typeof opts === 'object' ? opts : {}) };
     // The agent's instructions go in as a system prompt: `--agent` drops structured output. No settings file is
@@ -655,6 +675,8 @@ class Review {
       ...(o.model ? ['--model', o.model] : []), ...(o.effort ? ['--effort', o.effort] : []), ...(o.budgetUsd ? ['--max-budget-usd', String(o.budgetUsd)] : [])];
     const timeoutMs = (o.timeoutMin ?? this.cfg.agentTimeoutMin ?? 30) * 60 * 1000;
     for (let attempt = 1; attempt <= 2; attempt++) {
+      // A fixer's second session must not build on half-done edits of the failed one it knows nothing about.
+      if (attempt === 2 && onRetry) onRetry();
       const started = Date.now();
       const res = await new Promise((resolve) => {
         // No agent gets the GitHub token: what it writes is posted publicly, and the fixer runs the PR's code.
