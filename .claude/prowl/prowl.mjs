@@ -77,7 +77,7 @@ const FIX_SCHEMA = {
 };
 // No git commands: `git diff/log/show --output=<file>` writes anywhere. The diff is in a file; the code is in the
 // working directory.
-const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(gh pr view:*)'];
+const REVIEWER_TOOLS = ['Read', 'Grep', 'Glob'];
 const FIXER_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob'];
 
 // ---- small helpers ----------------------------------------------------------------------------------------------
@@ -209,9 +209,9 @@ async function main() {
 
   const doneMark = path.join(stateDir, `done-${pr.headRefOid}-${sc.name}`);
   if (!args.force && !args.dry && fs.existsSync(doneMark)) return log(`PR #${pr.number} @ ${pr.headRefOid.slice(0, 7)} was already reviewed with "${sc.name}" (--force to run again)`);
-  fs.writeFileSync(lock, String(process.pid));
-
+  // Built before the lock: a constructor that fails must not leave running.pid behind.
   const review = new Review({ args, cfg, sc, pr, env, repoRoot, stateDir });
+  fs.writeFileSync(lock, String(process.pid));
   try {
     await review.run();
     if (!args.dry) fs.writeFileSync(doneMark, new Date().toISOString());
@@ -409,7 +409,11 @@ class Review {
         this.notes.push(`Round ${round}: the fixer failed (${res.error}).`);
         return { stop: 'fix-failed' };
       }
-      report = { ...res.value, fixed: res.value.fixed ?? [], notFixed: res.value.notFixed ?? [], cost: res.cost };
+      // A retry after red checks reports on the same findings: what an attempt fixed stays fixed.
+      const fixed = [...new Set([...(report?.fixed ?? []), ...(res.value.fixed ?? [])])];
+      const notFixed = [...(report?.notFixed ?? []).filter((n) => !(res.value.notFixed ?? []).some((m) => m.id === n.id)), ...(res.value.notFixed ?? [])]
+        .filter((n) => !fixed.includes(n.id));
+      report = { summary: res.value.summary, fixed, notFixed, cost: (report?.cost ?? 0) + (res.cost ?? 0) };
       const red = this.runChecks();
       if (!red) break;
       if (attempt + 1 >= sc.checkAttempts) {
@@ -418,7 +422,8 @@ class Review {
         this.git('clean', '-fdq', '-e', '.claude', ...this.extraFiles.flatMap((f) => ['-e', f]));
         return { ...report, stop: 'checks-failed' };
       }
-      prompt = `Your fixes made these checks fail. Make them pass without undoing the fixes:\n\n${red}`;
+      // Each attempt is a new session: it needs the findings, the rules and the output format again.
+      prompt = `${this.fixPrompt(findings)}\n\nYour previous attempt already edited the files in the working directory, and now these checks fail. Make them pass without undoing the fixes, and report "fixed" and "notFixed" for the findings above:\n\n${red}`;
     }
 
     // Changes an agent may not make are not committed.
@@ -449,12 +454,13 @@ class Review {
       if (p.code !== 0) {
         this.notes.push(`Round ${round}: push to ${this.pr.headRefName} failed (did the branch move?): ${oneLine(tail(p.stderr, 5))}`);
         this.keepLocal();
-        return { ...report, commit: sha, stop: 'push-failed' };
+        return { ...report, commit: sha, pushed: false, stop: 'push-failed' };
       }
       log(`round ${round}: pushed ${sha.slice(0, 7)} to ${this.pr.headRefName}`);
-      this.pushed = true;
-    } else this.keepLocal();
-    return { ...report, commit: sha };
+      return { ...report, commit: sha, pushed: true };
+    }
+    this.keepLocal();
+    return { ...report, commit: sha, pushed: false };
   }
 
   keepLocal() {
@@ -508,9 +514,8 @@ class Review {
     for (let attempt = 1; attempt <= 2; attempt++) {
       const started = Date.now();
       const res = await new Promise((resolve) => {
-        // Only an agent that may call gh gets the token: the fixer runs the PR's code in its checks.
-        const { GH_TOKEN, GITHUB_TOKEN, ...rest } = this.env;
-        const env = tools.some((t) => t.startsWith('Bash(gh ')) ? this.env : rest;
+        // No agent gets the GitHub token: what it writes is posted publicly, and the fixer runs the PR's code.
+        const { GH_TOKEN, GITHUB_TOKEN, ...env } = this.env;
         const child = spawn(this.claudeBin, argv, { cwd: this.wt, env: { ...env, PROWL_RUNNING: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
         let stdout = '';
         let stderr = '';
@@ -551,7 +556,11 @@ class Review {
       '',
       `**${o.icon} ${o.text}** · ${c.blocker} blocker · ${c.major} major · ${c.minor} minor · ${this.rounds.length} round(s), scenario \`${this.sc.name}\``,
     ];
-    if (commits.length) L.push(`Fixes ${this.pushed ? `pushed to \`${this.pr.headRefName}\`` : `kept on the local branch \`${this.localBranch}\``}: ${commits.map((s) => `\`${s.slice(0, 7)}\``).join(', ')}${this.pushed ? ' (run `git pull` on your branch)' : ''}.`);
+    const short = (list) => list.map((r) => `\`${r.fix.commit.slice(0, 7)}\``).join(', ');
+    const pushed = this.rounds.filter((r) => r.fix?.commit && r.fix.pushed);
+    const local = this.rounds.filter((r) => r.fix?.commit && !r.fix.pushed);
+    if (pushed.length) L.push(`Fixes pushed to \`${this.pr.headRefName}\`: ${short(pushed)} (run \`git pull\` on your branch).`);
+    if (local.length) L.push(`Fixes kept on the local branch \`${this.localBranch}\`, not pushed: ${short(local)}.`);
     L.push('', ...last.summaries.map((s) => `> **${s.agent}:** ${oneLine(s.summary)}`));
     const left = this.rounds.flatMap((r) => (r.fix?.notFixed ?? []).map((n) => ({ ...n, f: r.findings.find((f) => f.id === n.id) }))).filter((n) => n.f);
     if (last.findings.length) {
