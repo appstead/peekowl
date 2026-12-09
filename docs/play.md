@@ -21,7 +21,7 @@ What the Play Console asks for and the answers for PeekOwl. Store texts: `docs/s
 
 | Section | Answer |
 |---------|--------|
-| Privacy policy | the public URL of `docs/privacy.md` |
+| Privacy policy | https://appstead.github.io/peekowl-privacy/ (en; Ukrainian at `/uk.html`), built from `docs/privacy*.md` |
 | App access | All functionality is available without special access. With a PIN set the app opens only with it; a fresh install has none. State this in the instructions field if a reviewer cannot get in. |
 | Ads | No ads |
 | Content rating | see below |

@@ -22,8 +22,8 @@ android {
         applicationId = "app.peekowl"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -38,7 +38,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Short enough to watch the watchdog work; the release build keeps the real interval.
+            buildConfigField("long", "WATCHDOG_INTERVAL_MS", "2 * 60 * 1000L")
+        }
         release {
+            buildConfigField("long", "WATCHDOG_INTERVAL_MS", "15 * 60 * 1000L")
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -52,6 +57,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

@@ -62,8 +62,8 @@ PERMISSIONS, AND WHY
 |-------|-------|
 | App category | Tools |
 | Tags | Security, Utilities |
-| Email | the address in the privacy policy |
-| Privacy policy URL | where `docs/privacy.md` is published |
+| Email | appstead.dev@gmail.com |
+| Privacy policy URL | https://appstead.github.io/peekowl-privacy/ |
 
 ## Graphics
 

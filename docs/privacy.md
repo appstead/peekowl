@@ -1,7 +1,6 @@
 # PeekOwl privacy policy
 
-Last updated: 2026-12-09. Ukrainian version: `docs/privacy.uk.md`. Publish both at one public URL before the
-first release (the Play Console asks for it under App content → Privacy policy).
+Last updated: 2026-12-09.
 
 ## What the app does
 
@@ -60,4 +59,4 @@ A new version of this policy is published at the same address with a new date at
 
 ## Contact
 
-<owner's contact address, to be filled in before publishing>
+appstead.dev@gmail.com
