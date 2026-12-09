@@ -1,12 +1,17 @@
-# PeekOwl privacy policy (draft)
+# PeekOwl privacy policy
 
-Draft for the Google Play listing. Publish it at a public URL before the first release.
+Last updated: 2026-12-09. Ukrainian version: `docs/privacy.uk.md`. Publish both at one public URL before the
+first release (the Play Console asks for it under App content → Privacy policy).
 
 ## What the app does
 
 PeekOwl reacts when the phone it is installed on is unlocked. Depending on the mode the owner chooses it
 records the time of the unlock, sounds an alarm, or takes a photo with the front camera of whoever unlocked
 the phone and asks for the app's own PIN.
+
+Photo mode takes the picture without a preview or a sound. The app explains this on the setup screen before
+it asks for any permission, and shows a notification while protection is on. PeekOwl is meant for a phone
+you own; do not use it to watch another person's phone.
 
 ## What it stores
 
@@ -20,9 +25,10 @@ The PIN itself is never stored.
 
 ## What leaves the phone
 
-Nothing, by itself. The app has no internet permission, no analytics, no advertising and no account.
-Backups and device-to-device transfer exclude all app data. A photo leaves the phone only when the owner
-taps "Share" and picks where to send it.
+Nothing, by itself. The app has no internet permission, no analytics, no advertising and no account, and
+the developer receives no data. Backups and device-to-device transfer exclude all app data. A photo leaves
+the phone only when the owner taps "Share" and picks where to send it; after that, the receiving app's own
+policy applies.
 
 ## Permissions
 
@@ -39,7 +45,16 @@ taps "Share" and picks where to send it.
 ## Deleting data
 
 Deleting a photo or clearing the log takes the app PIN. Removing the app, or "Clear data" in Android
-settings, deletes everything it stored.
+settings, deletes everything it stored. The app cannot prevent this, and a forgotten PIN cannot be
+recovered.
+
+## Children
+
+PeekOwl is not designed for children and is rated for adults.
+
+## Changes
+
+A new version of this policy is published at the same address with a new date at the top.
 
 ## Contact
 
