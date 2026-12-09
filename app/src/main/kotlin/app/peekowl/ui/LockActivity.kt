@@ -226,7 +226,7 @@ class LockActivity : ComponentActivity() {
         const val EXTRA_REHEARSAL = "rehearsal"
         const val EXTRA_COUNTDOWN = "countdown"
         private const val WARM_UP_FRAMES = 12
-        private const val JPEG_QUALITY = 90
+        private const val JPEG_QUALITY = 80
         private const val SHOTS = 3
 
         // Landscape, as CameraX takes sizes in the sensor's orientation. The front camera offers no
