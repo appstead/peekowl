@@ -18,7 +18,7 @@ you own; do not use it to watch another person's phone.
 | Data | Where | Kept |
 |------|-------|------|
 | Time and mode of each unlock | App-private database on the phone | Until the owner clears the log |
-| Front-camera photos | App-private storage on the phone | Until the owner deletes them with the app PIN |
+| Front-camera photos | App-private storage on the phone | Until the owner deletes them with the app PIN, or until they are among the oldest once all photos exceed 500 MB |
 | Settings and a salted PBKDF2 hash of the PIN | App-private preferences on the phone | Until the app is removed |
 
 The PIN itself is never stored.
@@ -44,7 +44,9 @@ policy applies.
 
 ## Deleting data
 
-Deleting a photo or clearing the log takes the app PIN. Removing the app, or "Clear data" in Android
+Deleting a photo or clearing the log takes the app PIN. Above 500 MB of photos the app also removes the
+oldest ones, but only those taken before the owner's last visit; a photo the owner has not yet had the chance
+to see is never removed this way. Removing the app, or "Clear data" in Android
 settings, deletes everything it stored. The app cannot prevent this, and a forgotten PIN cannot be
 recovered.
 

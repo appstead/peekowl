@@ -143,7 +143,12 @@ class LockActivity : ComponentActivity() {
                         val settings = Settings(this@LockActivity)
                         if (settings.pendingPhotoAt == at) settings.pendingPhotoAt = 0
                     }
-                    if (shot < SHOTS) save(photo, provider, at, isRehearsal, shot + 1) else provider.unbindAll()
+                    if (shot < SHOTS) {
+                        save(photo, provider, at, isRehearsal, shot + 1)
+                    } else {
+                        provider.unbindAll()
+                        lifecycleScope.launch { Photos.prune(this@LockActivity, Settings(this@LockActivity).lastSeenAt) }
+                    }
                 }
 
                 override fun onError(error: ImageCaptureException) {
@@ -226,7 +231,7 @@ class LockActivity : ComponentActivity() {
         const val EXTRA_REHEARSAL = "rehearsal"
         const val EXTRA_COUNTDOWN = "countdown"
         private const val WARM_UP_FRAMES = 12
-        private const val JPEG_QUALITY = 90
+        private const val JPEG_QUALITY = 80
         private const val SHOTS = 3
 
         // Landscape, as CameraX takes sizes in the sensor's orientation. The front camera offers no

@@ -11,6 +11,8 @@ import kotlinx.coroutines.withContext
  * Delete them only after the owner has entered the PIN.
  */
 object Photos {
+    private const val LIMIT_BYTES = 500L * 1024 * 1024
+
     private fun directory(context: Context) = File(context.filesDir, "photos")
 
     /** Only builds the path; [prepare] must have run before writing there. */
@@ -28,6 +30,16 @@ object Photos {
         withContext(NonCancellable + Dispatchers.IO) {
             val photo = file(context, at)
             if (candidate.length() > photo.length()) candidate.renameTo(photo) else candidate.delete()
+        }
+    }
+
+    /** Frees space by [photosToPrune]; the owner's own deletion with the PIN stays the only other way. */
+    suspend fun prune(context: Context, seenAt: Long) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            val stored = directory(context).listFiles().orEmpty().mapNotNull { file ->
+                file.name.removeSuffix(".jpg").toLongOrNull()?.let { StoredPhoto(at = it, bytes = file.length()) }
+            }
+            photosToPrune(stored, LIMIT_BYTES, seenAt).forEach { file(context, it).delete() }
         }
     }
 
