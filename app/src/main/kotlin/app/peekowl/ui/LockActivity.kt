@@ -97,8 +97,8 @@ class LockActivity : ComponentActivity() {
                 if (Photos.exists(this@LockActivity, at)) return@launch
                 val provider = ProcessCameraProvider.awaitInstance(this@LockActivity)
                 val photo = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                    // Enough to recognise a face; full resolution only grows storage that is never pruned.
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    // Sharp enough to recognise a face; the full 12 MP would only grow storage that is never pruned.
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
                             .setResolutionStrategy(
@@ -125,26 +125,31 @@ class LockActivity : ComponentActivity() {
         }
     }
 
-    private fun save(photo: ImageCapture, provider: ProcessCameraProvider, at: Long, isRehearsal: Boolean) {
-        val options = ImageCapture.OutputFileOptions.Builder(Photos.file(this, at)).build()
+    // The first shot is the photo, so the owner always gets one; later ones replace it only if sharper.
+    private fun save(photo: ImageCapture, provider: ProcessCameraProvider, at: Long, isRehearsal: Boolean, shot: Int = 1) {
+        val file = if (shot == 1) Photos.file(this, at) else Photos.candidate(this, at, shot)
+        val options = ImageCapture.OutputFileOptions.Builder(file).build()
         photo.takePicture(
             options,
             mainExecutor,
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(results: ImageCapture.OutputFileResults) {
-                    provider.unbindAll()
-                    // A real unlock is already logged by the service; a rehearsal logs itself.
-                    if (isRehearsal) {
+                    if (shot > 1) {
+                        lifecycleScope.launch { Photos.keepSharper(this@LockActivity, at, file) }
+                    } else if (isRehearsal) {
+                        // A real unlock is already logged by the service; a rehearsal logs itself.
                         UnlockDatabase.record(this@LockActivity, UnlockEvent(at = at, mode = Mode.PHOTO.name))
                     } else {
                         val settings = Settings(this@LockActivity)
                         if (settings.pendingPhotoAt == at) settings.pendingPhotoAt = 0
                     }
+                    if (shot < SHOTS) save(photo, provider, at, isRehearsal, shot + 1) else provider.unbindAll()
                 }
 
                 override fun onError(error: ImageCaptureException) {
                     provider.unbindAll()
-                    onCameraError(error)
+                    // A failed extra shot leaves the first photo in place.
+                    if (shot == 1) onCameraError(error) else Log.w("PeekOwl", "Extra shot $shot not taken", error)
                 }
             },
         )
@@ -221,9 +226,11 @@ class LockActivity : ComponentActivity() {
         const val EXTRA_REHEARSAL = "rehearsal"
         const val EXTRA_COUNTDOWN = "countdown"
         private const val WARM_UP_FRAMES = 12
-        private const val JPEG_QUALITY = 85
+        private const val JPEG_QUALITY = 90
+        private const val SHOTS = 3
 
-        // Landscape, as CameraX takes sizes in the sensor's orientation.
-        private val PHOTO_SIZE = Size(1280, 960)
+        // Landscape, as CameraX takes sizes in the sensor's orientation. The front camera offers no
+        // 1280x960, so that size fell back to 960x720.
+        private val PHOTO_SIZE = Size(1920, 1440)
     }
 }

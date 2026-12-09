@@ -11,6 +11,8 @@ Test device: Galaxy S25+ (SM-S936B), Android 17. No emulator system image is ins
 - A call ringing silently or on vibrate usually leaves `AudioManager.mode` at normal (AOSP Telecom,
   checked 2026-12-07). `PhotoGuard` also asks `TelecomManager.isInCall`, which needs the optional
   `READ_PHONE_STATE`.
+- The front camera offers no 1280×960 JPEG, so CameraX fell back to 960×720 (seen 2026-12-09); 1920×1440 is
+  offered (`dumpsys media.camera`).
 - With "display over other apps", the service can open `LockActivity` on unlock (seen in logcat,
   2026-12-07).
 
@@ -52,7 +54,8 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 - The PIN screen as a pop-up window or split screen: refused, or reopened full screen.
 - A photo still taken after Home or a rotation in the first second; time from unlock to the photo file.
 - The app asking for its PIN after the screen goes off, with protection off.
-- Photo size at 1280×960, and migration of an installed log to schema 3.
+- Photos at 1920×1440 (three shots, the biggest file kept): sharpness against the 0.2.0 sample (960×720,
+  69 KB, blurred by motion), time from unlock to the first file, and migration of an installed log to schema 3.
 
 ## Working with the phone
 

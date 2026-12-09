@@ -3,6 +3,7 @@ package app.peekowl.data
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -14,6 +15,21 @@ object Photos {
 
     /** Only builds the path; [prepare] must have run before writing there. */
     fun file(context: Context, at: Long) = File(directory(context), "$at.jpg")
+
+    /** A further shot of the same unlock; never listed by [times], and [keepSharper] removes it. */
+    fun candidate(context: Context, at: Long, shot: Int) = File(directory(context), "$at.jpg.$shot")
+
+    /**
+     * Keeps the bigger of the two files as the photo of [at]. Same size and quality settings, so the
+     * bigger JPEG holds more detail, which means less motion blur.
+     */
+    suspend fun keepSharper(context: Context, at: Long, candidate: File) {
+        // Not cancellable: leaving the PIN screen must not strand a half-moved file.
+        withContext(NonCancellable + Dispatchers.IO) {
+            val photo = file(context, at)
+            if (candidate.length() > photo.length()) candidate.renameTo(photo) else candidate.delete()
+        }
+    }
 
     suspend fun prepare(context: Context) {
         withContext(Dispatchers.IO) { directory(context).mkdirs() }
