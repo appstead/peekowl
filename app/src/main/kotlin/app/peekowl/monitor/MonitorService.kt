@@ -63,6 +63,8 @@ class MonitorService : Service() {
             0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(restricted), type)
+        Watchdog.arm(this)
+        Alerts.hide(this, Alerts.STOPPED)
         // A null intent is a restart after the system killed the process, and the PIN screen went with it.
         val lostLock = intent == null && settings.mode == Mode.PHOTO && settings.locked
         if (lostLock && PhotoGuard.canAskForPin(this)) PhotoGuard.lock(this, at = 0)
@@ -81,6 +83,7 @@ class MonitorService : Service() {
         unregisterReceiver(unlockReceiver)
         Alerts.hide(this, Alerts.PHOTO_BROKEN)
         Alerts.hide(this, Alerts.MUTED)
+        Alerts.hide(this, Alerts.STOPPED)
         Alarm.cancel()
         super.onDestroy()
     }
@@ -138,7 +141,12 @@ class MonitorService : Service() {
 
         fun setProtection(context: Context, on: Boolean) {
             Settings(context).enabled = on
-            if (on) start(context) else stop(context)
+            if (on) {
+                start(context)
+            } else {
+                Watchdog.cancel(context)
+                stop(context)
+            }
         }
     }
 }

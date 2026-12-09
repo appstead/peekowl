@@ -17,6 +17,7 @@ object Alerts {
     // The service's own status notification uses id 1.
     const val PHOTO_BROKEN = 2
     const val MUTED = 3
+    const val STOPPED = 4
 
     fun show(context: Context, id: Int, @StringRes text: Int) {
         val manager = context.getSystemService(NotificationManager::class.java)

@@ -1,13 +1,59 @@
-# Google Play listing notes
+# Google Play Console answers
 
-What the Play Console asks for and the answers for PeekOwl. Privacy policy: `docs/privacy.md`.
+What the Play Console asks for and the answers for PeekOwl. Store texts: `docs/store/listing-en.md`,
+`docs/store/listing-uk.md`. Graphics: `docs/store/assets/`. Privacy policy: `docs/privacy.md`,
+`docs/privacy.uk.md`.
+
+## Create app
+
+| Field | Answer |
+|-------|--------|
+| App name | PeekOwl |
+| Package name | `app.peekowl` (the `applicationId`; fixed after the first release) |
+| Default language | Ukrainian (uk); add English (en-US) as a translation |
+| App or game | App |
+| Free or paid | Free (cannot be made paid after publishing) |
+| Developer Program Policies | tick |
+| Play App Signing terms | tick |
+| US export laws | tick |
+
+## App content
+
+| Section | Answer |
+|---------|--------|
+| Privacy policy | the public URL of `docs/privacy.md` |
+| App access | All functionality is available without special access. With a PIN set the app opens only with it; a fresh install has none. State this in the instructions field if a reviewer cannot get in. |
+| Ads | No ads |
+| Content rating | see below |
+| Target audience | 18 and over; not designed for children |
+| News app | No |
+| COVID-19 contact tracing and status | No |
+| Data safety | see below |
+| Government app | No |
+| Financial features | None |
+| Health | None |
 
 ## Data safety
 
-- Data collected: none. Data is not sent off the device, so Play's "collected" does not apply.
-- Data shared: none. Sharing a photo is a user-initiated action to an app the user picks.
-- Photos and the unlock log are stored only on the device and can be deleted by the owner.
-- Encryption in transit: not applicable, no network access.
+Play counts data as "collected" only when it leaves the device. PeekOwl has no internet permission, so:
+
+| Question | Answer |
+|----------|--------|
+| Does the app collect or share any of the required user data types? | No |
+| Is all data encrypted in transit? | not asked when nothing is collected |
+| Can users request that data be deleted? | not asked when nothing is collected; the owner deletes photos and the log in the app, or by removing the app |
+| Data safety section in the store | "No data collected", "No data shared" |
+
+Photos and the unlock log stay in app-private storage and are excluded from backups. Sharing a photo is
+an action by the user to an app the user picks, not collection by the developer.
+
+## Content rating (IARC questionnaire)
+
+- Category: utility, productivity, communication or other (not a game).
+- Violence, sexual content, profanity, controlled substances, gambling: none.
+- User-generated content shared with other users: none.
+- Shares the user's location with others: no. Digital purchases: no. Unrestricted internet access: no.
+- Expected result: rated for everyone; the audience stays 18+.
 
 ## Prominent disclosure
 
@@ -18,7 +64,8 @@ whoever unlocks the phone, without a preview or sound, and keeps the photos only
 
 - **Foreground service, special use.** Android delivers the unlock broadcast (`ACTION_USER_PRESENT`) only
   to a running, registered receiver; no other foreground service type covers listening for unlocks.
-  The ongoing notification shows that protection is on.
+  The ongoing notification shows that protection is on. Play may ask for a short video: enable photo mode,
+  lock and unlock the phone, show the notification and the PIN screen.
 - **Display over other apps.** Used only to open the PIN screen from the background right after an unlock;
   the app draws no overlay windows.
 - **Camera.** Photo mode only, from a visible full-screen activity, with the owner's disclosure above.
@@ -28,58 +75,18 @@ whoever unlocks the phone, without a preview or sound, and keeps the photos only
 
 - Anti-theft "intruder photo" apps are allowed when the device owner installs and configures them and the
   behaviour is disclosed; PeekOwl is set up by the owner and shows a persistent notification.
-- The app must not be marketed for monitoring another person's phone.
-
-## Store listing
-
-**Name:** PeekOwl
-
-**Short description** (≤ 80 characters)
-- en: Know when your phone was unlocked: a log, an alarm, or a photo and a PIN.
-- uk: Дізнайтеся, коли розблокували ваш телефон: журнал, сигнал або фото й PIN.
-
-**Full description, en**
-
-PeekOwl watches your own phone for you. Every time it is unlocked, the owl reacts the way you chose:
-
-- Silent: notes the time of each unlock.
-- Signal: sounds an alarm, optionally after a few seconds in which you can cancel it with your PIN.
-- Photo: takes a picture with the front camera of whoever unlocked the phone and asks for the app's PIN.
-
-Photos and the log stay only on your phone: the app has no internet access, no account and no ads.
-Deleting photos takes the app PIN. A schedule, an owner pause after your own PIN and a quick settings
-tile let you decide when the owl is awake. The PIN screen never covers a call and keeps "Emergency call".
-
-Install PeekOwl only on a phone you own. It is not meant for watching another person's phone.
-
-**Full description, uk**
-
-PeekOwl пильнує ваш власний телефон. Щоразу, коли його розблоковують, сова реагує так, як ви обрали:
-
-- Тихий: записує час кожного розблокування.
-- Сигнал: вмикає звук, за бажанням через кілька секунд, за які його можна скасувати PIN-кодом.
-- Фото: знімає фронтальною камерою того, хто розблокував телефон, і просить PIN застосунку.
-
-Знімки й журнал зберігаються лише на телефоні: без інтернету, облікового запису й реклами. Видалення
-знімків потребує PIN застосунку. Розклад, пауза після вашого PIN і плитка швидких налаштувань дають
-вирішувати, коли сова не спить. PIN-екран ніколи не перекриває дзвінок і має «Екстрений виклик».
-
-Встановлюйте PeekOwl лише на власний телефон. Він не призначений для стеження за чужим телефоном.
-
-**Category:** Tools. **Contact email:** the same address as in the privacy policy.
-
-## Content rating and audience
-
-- Content rating questionnaire: no violence, sexual content, gambling, user-generated content shared
-  with others, or location sharing; the app uses the camera only for photos stored on the device.
-- Target audience: 18 and over; not designed for children.
-- Ads: none. In-app purchases: none.
+- The app must not be marketed for monitoring another person's phone; the listing says so.
+- Play may still reject an app that photographs people without their knowledge, even with the disclosure.
+  Keep the listing wording about the owner's own phone and theft protection.
 
 ## Releasing
 
 1. `./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab`, signed with the upload key.
 2. In Play Console enrol in Play App Signing and register the upload key.
-3. Upload the bundle to a closed testing track first.
+3. Upload the bundle to a closed testing track first. A personal developer account created after
+   2023-11-13 needs a closed test with at least 12 testers for 14 days before production; check the
+   current rule in the Console.
+4. Raise `versionCode` in `app/build.gradle.kts` for every upload.
 
 Upload key certificate SHA-256:
 `4D:D9:D2:B3:27:9E:A0:34:9C:4A:4A:28:FA:4D:66:DF:C8:FF:BC:CE:85:B6:76:16:9A:C0:9C:F6:72:44:6D:FF`

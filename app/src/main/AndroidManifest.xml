@@ -78,6 +78,10 @@
         </service>
 
         <receiver
+            android:name=".monitor.WatchdogReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".monitor.BootReceiver"
             android:exported="false">
             <intent-filter>

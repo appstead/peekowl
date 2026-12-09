@@ -132,6 +132,7 @@
     <string name="alert_photo_broken">Режим фото працює не повністю: бракує знімка або PIN-екрана. Торкніться, щоб побачити чому.</string>
     <string name="emergency_use_lock_screen">Щоб подзвонити ще раз, натисніть кнопку живлення й торкніться «Екстрений виклик» на екрані блокування</string>
     <string name="pin_paused_hint_minutes">Зачекайте %1$d хв</string>
+    <string name="alert_stopped">Android закрив PeekOwl, тож захист вимкнено. Відкрийте його, щоб увімкнути захист знову.</string>
     <string name="alert_muted">Після перезапуску сигнал беззвучний. Відкрийте PeekOwl, щоб повернути звук.</string>
     <string name="log_caption_photo_deleted">Знімок видалено з PIN</string>
 </resources>
