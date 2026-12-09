@@ -17,6 +17,12 @@ Test device: Galaxy S25+ (SM-S936B), Android 17. No emulator system image is ins
 - A killed process does not bring the service back: after `kill -9` of the app process (as the system
   does under memory pressure) `START_STICKY` scheduled no restart within 5 minutes (2026-12-07). Protection
   stays off until the app is opened, and the sticky-restart path in `MonitorService` does not run here.
+- Starting a foreground service from the background is allowed only in the cases listed at
+  https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start. For
+  targetSdk 35+ `SYSTEM_ALERT_WINDOW` counts only with a visible overlay window, which the app never has;
+  turning battery optimisation off for the app counts, and an inexact alarm does not (read 2026-12-09).
+- `Watchdog` (an inexact alarm every 15 min) restarts a dead service when battery optimisation is off,
+  and otherwise shows the "Android closed PeekOwl" alert. Unlocks before it fires are lost.
 
 ## Verified on the device
 
@@ -30,6 +36,9 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 
 ## Not verified yet
 
+- `Watchdog`: `kill -9` of the app process, then within ~15 min a restart (battery optimisation off) or
+  the alert (on); the alarm after a reboot and after the owner switches protection off; a real
+  low-memory kill, not only `kill -9`.
 - Delayed alarm (countdown screen, cancel, screen switched off), chosen sound, schedule, quick settings tile,
   fingerprint (also after enrolling a new finger), "since your last visit".
 - Language switch in settings, including the notification text after changing it.

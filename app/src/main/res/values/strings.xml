@@ -131,6 +131,7 @@
     <string name="alert_photo_broken">Photo mode is not fully working: the photo or the PIN screen is missing. Tap to see why.</string>
     <string name="emergency_use_lock_screen">To call again, press the power button and tap “Emergency call” on the lock screen</string>
     <string name="pin_paused_hint_minutes">Wait %1$d min</string>
+    <string name="alert_stopped">Android closed PeekOwl, so protection is off. Open it to turn protection back on.</string>
     <string name="alert_muted">After a restart the alarm is silent. Open PeekOwl to bring the sound back.</string>
     <string name="log_caption_photo_deleted">Photo deleted with the PIN</string>
 </resources>
