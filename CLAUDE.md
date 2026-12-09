@@ -50,7 +50,8 @@ docs/               design.md, android.md
 **Invariants**
 
 - **Only the owner deletes photos, by entering the app PIN** (one photo, or "clear log" while any photo
-  exists). The user's rule. Reference: `ui/MainActivity.kt`.
+  exists). The user's rule. Reference: `ui/MainActivity.kt`. One exception, agreed 2026-12-09: above 500 MB
+  the oldest photos taken before the owner's last visit go; an unseen photo never does (`data/PhotoQuota.kt`).
 - **With a PIN set, the app opens only with it**, and every phone unlock closes it again. `ui/AppLock.kt`.
 - **A fingerprint never replaces the PIN for deleting photos or changing the PIN**: any enrolled finger
   passes. It is off by default. `ui/Fingerprint.kt`.

@@ -54,6 +54,8 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 - The PIN screen as a pop-up window or split screen: refused, or reopened full screen.
 - A photo still taken after Home or a rotation in the first second; time from unlock to the photo file.
 - The app asking for its PIN after the screen goes off, with protection off.
+- Photo cap: with more than 500 MB of photos the oldest ones from before the last visit go, unseen ones stay
+  (`PhotoQuota`); a photo's size at JPEG quality 80 (510 KB at 90).
 - Photos at 1920×1440 (three shots, the biggest file kept): sharpness against the 0.2.0 sample (960×720,
   69 KB, blurred by motion), time from unlock to the first file, and migration of an installed log to schema 3.
 

@@ -143,7 +143,12 @@ class LockActivity : ComponentActivity() {
                         val settings = Settings(this@LockActivity)
                         if (settings.pendingPhotoAt == at) settings.pendingPhotoAt = 0
                     }
-                    if (shot < SHOTS) save(photo, provider, at, isRehearsal, shot + 1) else provider.unbindAll()
+                    if (shot < SHOTS) {
+                        save(photo, provider, at, isRehearsal, shot + 1)
+                    } else {
+                        provider.unbindAll()
+                        lifecycleScope.launch { Photos.prune(this@LockActivity, Settings(this@LockActivity).lastSeenAt) }
+                    }
                 }
 
                 override fun onError(error: ImageCaptureException) {
