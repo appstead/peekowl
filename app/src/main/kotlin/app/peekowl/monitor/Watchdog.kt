@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import app.peekowl.BuildConfig
 import app.peekowl.R
 import app.peekowl.data.Settings
 
@@ -30,12 +31,10 @@ fun revival(enabled: Boolean, running: Boolean, batteryExempt: Boolean): Revival
  * outlives the process; the unlocks before it fires are lost, which nothing can prevent.
  */
 object Watchdog {
-    private const val INTERVAL_MS = 15 * 60 * 1000L
-
     fun arm(context: Context) {
         context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
             AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + INTERVAL_MS,
+            SystemClock.elapsedRealtime() + BuildConfig.WATCHDOG_INTERVAL_MS,
             pendingIntent(context),
         )
     }
