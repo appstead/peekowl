@@ -71,7 +71,7 @@ PERMISSIONS, AND WHY
 |-------|-------------|------|
 | App icon | 512×512 PNG, ≤ 1 MB | `docs/store/assets/icon-512.png` |
 | Feature graphic | 1024×500 PNG or JPEG | `docs/store/assets/feature-graphic-1024x500.png` |
-| Phone screenshots | 2 to 8, PNG or JPEG, 16:9 or 9:16, each side 320–3840 px | take on the phone, see below |
+| Phone screenshots | 2 to 8, PNG or JPEG, long side at most twice the short one, each side 320–3840 px | `docs/store/screenshots/` (three taken; a shot of the photo-mode disclosure is still missing) |
 
 The banner and icon are built from the app's own owl renders (`app/src/main/res/drawable-nodpi/`).
 
