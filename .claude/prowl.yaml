@@ -1,0 +1,124 @@
+# prowl as a Claudestrator plugin, written by prowl.mjs from config.json: change config.json, not this file.
+plugin:
+  name: "prowl"
+  description: "Local PR review: reviewers, a fixer that pushes to the PR, one comment"
+  requires: ["subagent-file","loop-until","pr-fix","pr-push","pr-summary","pr-once","plugin","plugin-settings"]
+  triggers:
+    - on: "pr-created"
+      scenario: "prowl-review-fix"
+      drafts: false
+  settings:
+    - label: "review-fix: rounds"
+      path: "scenarios.prowl-review-fix.agents.0.loop.rounds"
+      type: "number"
+      help: "Reviews at most, with a fix between them"
+    - label: "review-fix: fixes"
+      path: "scenarios.prowl-review-fix.agents.0.loop.fix"
+      type: "severities"
+    - label: "review-fix: blocker findings allowed"
+      path: "scenarios.prowl-review-fix.agents.0.loop.until.blocker"
+      type: "number"
+      help: "The review passes with at most this many blocker findings open"
+    - label: "review-fix: major findings allowed"
+      path: "scenarios.prowl-review-fix.agents.0.loop.until.major"
+      type: "number"
+      help: "The review passes with at most this many major findings open"
+    - label: "review-fix: minor findings allowed"
+      path: "scenarios.prowl-review-fix.agents.0.loop.until.minor"
+      type: "number"
+      help: "The review passes with at most this many minor findings open"
+    - label: "review-fix: push"
+      path: "scenarios.prowl-review-fix.pr.push"
+      type: "choice"
+      options: ["auto","confirm","local"]
+      help: "The fixes: pushed without asking, after asking, or kept on this machine"
+    - label: "review-fix: comment"
+      path: "scenarios.prowl-review-fix.pr.post"
+      type: "choice"
+      options: ["summary","inline","none"]
+      help: "One comment, comments on the lines, or nothing posted"
+    - label: "review-fix: post"
+      path: "scenarios.prowl-review-fix.pr.postWhen"
+      type: "choice"
+      options: ["auto","confirm"]
+      help: "Without asking, or after asking"
+    - label: "review-only: comment"
+      path: "scenarios.prowl-review-only.pr.post"
+      type: "choice"
+      options: ["summary","inline","none"]
+      help: "One comment, comments on the lines, or nothing posted"
+    - label: "review-only: post"
+      path: "scenarios.prowl-review-only.pr.postWhen"
+      type: "choice"
+      options: ["auto","confirm"]
+      help: "Without asking, or after asking"
+    - label: "prowl-fixer: model"
+      path: "agents.prowl-fixer.model"
+      type: "model"
+    - label: "prowl-fixer: effort"
+      path: "agents.prowl-fixer.effort"
+      type: "effort"
+    - label: "prowl-reviewer: model"
+      path: "agents.prowl-reviewer.model"
+      type: "model"
+    - label: "prowl-reviewer: effort"
+      path: "agents.prowl-reviewer.effort"
+      type: "effort"
+    - label: "prowl-security-reviewer: model"
+      path: "agents.prowl-security-reviewer.model"
+      type: "model"
+    - label: "prowl-security-reviewer: effort"
+      path: "agents.prowl-security-reviewer.effort"
+      type: "effort"
+agents:
+  prowl-fixer:
+    file: "./agents/prowl-fixer.md"
+    output: "code"
+    model: "sonnet"
+    effort: "medium"
+  prowl-reviewer:
+    file: "./agents/prowl-reviewer.md"
+    output: "verdict"
+    model: "sonnet"
+    effort: "medium"
+  prowl-security-reviewer:
+    file: "./agents/prowl-security-reviewer.md"
+    output: "verdict"
+    model: "sonnet"
+    effort: "medium"
+scenarios:
+  prowl-review-fix:
+    label: "prowl: review-fix"
+    description: "Two reviewers at once; blocker and major are fixed, pushed and reviewed again"
+    pr:
+      push: "auto"
+      post: "summary"
+      postWhen: "auto"
+    agents:
+      - loop:
+          rounds: 3
+          until:
+            blocker: 0
+            major: 0
+          fix: ["blocker","major"]
+          steps:
+            - agent: "prowl-fixer"
+              instructions:
+                file: "./prowl/scenario.md"
+            - parallel:
+                - agent: "prowl-reviewer"
+                  instructions:
+                    file: "./prowl/scenario.md"
+                - agent: "prowl-security-reviewer"
+                  instructions:
+                    file: "./prowl/scenario.md"
+  prowl-review-only:
+    label: "prowl: review-only"
+    description: "One reviewer, one round, a comment; nothing is changed"
+    pr:
+      post: "summary"
+      postWhen: "auto"
+    agents:
+      - agent: "prowl-reviewer"
+        instructions:
+          file: "./prowl/scenario.md"
