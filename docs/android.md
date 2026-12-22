@@ -26,6 +26,12 @@ Test device: Galaxy S25+ (SM-S936B), Android 17. No emulator system image is ins
 - `Watchdog` (an inexact alarm every 15 min) restarts a dead service when battery optimisation is off,
   and otherwise shows the "Android closed PeekOwl" alert. Unlocks before it fires are lost.
 
+- Recording the screen by itself after an unlock is not possible for an ordinary app: `MediaProjection` needs
+  the user's consent before every session and stops when the phone locks (read 2026-12-22):
+  https://developer.android.com/media/grow/media-projection
+- `UsageStatsManager` keeps the history of opened apps for a few days, so `AppLog` copies it when the screen
+  goes off and when the app opens, without polling. It needs usage access, granted in system settings.
+
 ## Verified on the device
 
 Home screen, photo rehearsal, PIN screen after a real unlock, deleting a photo with the PIN.
@@ -38,6 +44,10 @@ silent ringer shows the PIN screen and takes the photo only after the call ends.
 
 ## Not verified yet
 
+- Silent photo mode: a photo after a real unlock and after Home in the first second; how long touches are
+  blocked; no visible flash; nothing taken during a call; the first unlock after a reboot.
+- Log of opened apps: usage access, right apps under the right unlock on One UI (`KEYGUARD_SHOWN` events),
+  apps opened while the service was dead, migration of an installed log to schema 4.
 - `Watchdog`: `kill -9` of the app process, then within ~15 min a restart (battery optimisation off) or
   the alert (on); the alarm after a reboot and after the owner switches protection off; a real
   low-memory kill, not only `kill -9`.

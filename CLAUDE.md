@@ -5,7 +5,8 @@ Guidance for AI coding agents in this repository. **Talk to the user in Ukrainia
 ## Project
 
 PeekOwl is an Android app that reacts to the phone being unlocked. Modes: silent (log the unlock time),
-alarm (sound), photo (front-camera shot of whoever unlocked, then the app's own PIN screen). For the
+alarm (sound), photo (front-camera shot of whoever unlocked, then the app's own PIN screen), silent photo (the shot without
+the PIN screen). A separate switch logs the apps opened after each unlock. For the
 owner's personal use first, possibly Google Play later. What matters most: protection that does not stop
 silently, privacy of the photos, and never locking the owner or a call out.
 
@@ -40,8 +41,8 @@ Expected lint warnings: a newer Gradle exists, `fullBackupContent` is not set, a
 ```
 app/src/main/kotlin/app/peekowl/
   data/      Settings (preferences, PIN, lock state), UnlockDatabase (log), Photos (files)
-  monitor/   MonitorService (hears unlocks), BootReceiver, PhotoGuard (PIN screen, owner pause), Health, Alarm, Siren, ProtectionTile
-  ui/        MainActivity (screens), LockActivity (photo + PIN), composables, Theme
+  monitor/   MonitorService (hears unlocks), BootReceiver, PhotoGuard (PIN screen, owner pause), Health, Alarm, Siren, ProtectionTile, AppLog (opened apps)
+  ui/        MainActivity (screens), LockActivity (photo + PIN), SilentPhotoActivity, FrontCamera, composables, Theme
 app/src/main/res/   strings (en, uk), icons, owl images, Manrope
 design/owl/         Blender scripts and renders
 docs/               design.md, android.md
@@ -60,7 +61,8 @@ docs/               design.md, android.md
 - **The PIN screen waits for the end of a call and keeps "Emergency call".** A silently ringing call is
   seen only with the optional phone permission. "Emergency call" keeps the screen away for 15 s once
   until the right PIN; after that it points to the system lock screen. `monitor/PhotoGuard.kt`.
-- **The camera is used only from a visible activity.** `ui/LockActivity.kt`.
+- **The camera is used only from a visible activity**; in silent photo mode a transparent one that closes
+  within 4 s, as it blocks touches. `ui/LockActivity.kt`, `ui/SilentPhotoActivity.kt`.
 - **The service is started from the visible app**, or Android 17 mutes the alarm. `ui/MainActivity.kt`.
 - **Photos never leave private storage by themselves**; only an explicit share. `data/Photos.kt`.
 
