@@ -11,8 +11,13 @@ data class UnlockState(
     val canAskForPin: Boolean,
 )
 
-/** What an unlock sets off: the mode it is recorded under, the alarm, and the PIN screen. */
-data class Reaction(val recorded: Mode, val alarm: Boolean, val lock: Boolean)
+/** What an unlock sets off: the mode it is recorded under, the alarm, the PIN screen, or only a photo. */
+data class Reaction(
+    val recorded: Mode,
+    val alarm: Boolean,
+    val lock: Boolean,
+    val silentPhoto: Boolean = false,
+)
 
 fun decide(state: UnlockState): Reaction {
     // A PIN screen nobody answered stays, or waiting with the screen off would end it.
@@ -21,5 +26,10 @@ fun decide(state: UnlockState): Reaction {
     val quiet = !stillLocked && (!state.scheduled || state.ownerPaused)
     val mode = if (quiet) Mode.SILENT else state.mode
     // The PIN screen does not need the camera: without it the screen comes, only the photo does not.
-    return Reaction(recorded = mode, alarm = mode == Mode.SIGNAL, lock = mode == Mode.PHOTO && state.canAskForPin)
+    return Reaction(
+        recorded = mode,
+        alarm = mode == Mode.SIGNAL,
+        lock = mode == Mode.PHOTO && state.canAskForPin,
+        silentPhoto = mode == Mode.SILENT_PHOTO,
+    )
 }

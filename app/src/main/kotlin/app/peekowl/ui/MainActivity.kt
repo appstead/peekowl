@@ -35,6 +35,7 @@ import app.peekowl.data.Mode
 import app.peekowl.data.Photos
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockDatabase
+import app.peekowl.monitor.AppLog
 import app.peekowl.monitor.Health
 import app.peekowl.monitor.MonitorService
 import app.peekowl.monitor.PhotoGuard
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
 data class Summary(val unlocks: Int, val photos: Int)
 
 private enum class Screen {
-    HOME, JOURNAL, PHOTO, PHOTO_SETUP, CREATE_PIN, CONFIRM_DELETE_PHOTO, CONFIRM_CLEAR, SETTINGS, CURRENT_PIN, NEW_PIN
+    HOME, JOURNAL, APPS, PHOTO, PHOTO_SETUP, CREATE_PIN, CONFIRM_DELETE_PHOTO, CONFIRM_CLEAR, SETTINGS, CURRENT_PIN, NEW_PIN
 }
 
 @Composable
@@ -105,10 +106,14 @@ private fun PeekOwlApp() {
     val activity = LocalActivity.current
     val dao = remember { UnlockDatabase.get(context).events() }
     val events by remember { dao.latest() }.collectAsStateWithLifecycle(emptyList())
+    val counts by remember { dao.appCounts() }.collectAsStateWithLifecycle(emptyList())
+    val appCounts = remember(counts) { counts.associate { it.unlockAt to it.apps } }
+    val apps by remember { dao.recentApps() }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var photoAt by rememberSaveable { mutableLongStateOf(0L) }
     var photoFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var setupMode by rememberSaveable { mutableStateOf(Mode.PHOTO) }
     var missedUnlocks by rememberSaveable { mutableIntStateOf(0) }
     var missedPhotos by rememberSaveable { mutableIntStateOf(0) }
 
@@ -116,6 +121,7 @@ private fun PeekOwlApp() {
         screen = when (screen) {
             Screen.PHOTO -> photoFrom
             Screen.CONFIRM_DELETE_PHOTO -> Screen.PHOTO
+            Screen.APPS -> Screen.JOURNAL
             Screen.CONFIRM_CLEAR -> Screen.JOURNAL
             Screen.CURRENT_PIN, Screen.NEW_PIN -> Screen.SETTINGS
             else -> Screen.HOME
@@ -128,9 +134,14 @@ private fun PeekOwlApp() {
         screen = Screen.PHOTO
     }
 
+    fun setUp(mode: Mode) {
+        setupMode = mode
+        screen = Screen.PHOTO_SETUP
+    }
+
     fun enablePhotoMode() {
         val settings = Settings(context)
-        settings.mode = Mode.PHOTO
+        settings.mode = setupMode
         if (settings.enabled) MonitorService.start(context)
         screen = Screen.HOME
     }
@@ -153,6 +164,8 @@ private fun PeekOwlApp() {
         return
     }
 
+    // The service copies the apps when the screen goes off; this adds what came after, or while it was dead.
+    LaunchedEffect(Unit) { AppLog.sync(context) }
     LaunchedEffect(Unit) {
         val settings = Settings(context)
         val since = settings.lastSeenAt
@@ -178,6 +191,7 @@ private fun PeekOwlApp() {
         when (screen) {
             Screen.HOME -> HomeScreen(
                 events = events,
+                appCounts = appCounts,
                 summary = if (missedUnlocks > 0 || missedPhotos > 0) Summary(missedUnlocks, missedPhotos) else null,
                 onDismissSummary = {
                     missedUnlocks = 0
@@ -185,20 +199,28 @@ private fun PeekOwlApp() {
                 },
                 onOpenJournal = { screen = Screen.JOURNAL },
                 onOpenPhoto = ::openPhoto,
-                onSetUpPhoto = { screen = Screen.PHOTO_SETUP },
+                onSetUpPhoto = ::setUp,
                 onOpenSettings = { screen = Screen.SETTINGS },
                 onSetPin = { screen = Screen.NEW_PIN },
                 contentPadding = insets,
             )
             Screen.JOURNAL -> JournalScreen(
                 events = events,
+                appCounts = appCounts,
                 onBack = ::back,
                 onClear = {
                     scope.launch {
                         if (Photos.clearNeedsPin(context)) screen = Screen.CONFIRM_CLEAR else dao.clear()
                     }
                 },
+                onOpenApps = { screen = Screen.APPS },
                 onOpenPhoto = ::openPhoto,
+                contentPadding = insets,
+            )
+            Screen.APPS -> AppsScreen(
+                apps = apps,
+                onBack = ::back,
+                onOpenUnlock = ::openPhoto,
                 contentPadding = insets,
             )
             Screen.PHOTO -> PhotoScreen(
@@ -232,6 +254,7 @@ private fun PeekOwlApp() {
                 onFooter = ::back,
             )
             Screen.PHOTO_SETUP -> PhotoSetupScreen(
+                mode = setupMode,
                 onBack = ::back,
                 onNext = { if (Settings(context).hasPin) enablePhotoMode() else screen = Screen.CREATE_PIN },
                 contentPadding = insets,

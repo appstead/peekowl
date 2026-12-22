@@ -7,7 +7,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 
-enum class Problem { STOPPED, CAMERA, OVERLAY, PIN, CALLS, NOTIFICATIONS, BATTERY }
+enum class Problem { STOPPED, CAMERA, OVERLAY, PIN, CALLS, NOTIFICATIONS, BATTERY, USAGE }
 
 /** What keeps a switched-on protection from working fully. */
 object Health {
@@ -16,9 +16,9 @@ object Health {
 
     fun problems(context: Context): List<Problem> {
         val settings = Settings(context)
-        val photo = settings.mode == Mode.PHOTO
+        val photo = settings.mode.takesPhoto
         // The modes that put a screen in front of the user after an unlock.
-        val asksForPin = photo || (settings.mode == Mode.SIGNAL && settings.sirenDelaySeconds > 0)
+        val asksForPin = settings.mode == Mode.PHOTO || (settings.mode == Mode.SIGNAL && settings.sirenDelaySeconds > 0)
         return Problem.entries.filter { problem ->
             when (problem) {
                 Problem.STOPPED -> foundStopped
@@ -29,6 +29,7 @@ object Health {
                 Problem.NOTIFICATIONS -> !NotificationManagerCompat.from(context).areNotificationsEnabled()
                 Problem.BATTERY -> !context.getSystemService(PowerManager::class.java)
                     .isIgnoringBatteryOptimizations(context.packageName)
+                Problem.USAGE -> settings.logApps && !AppLog.hasAccess(context)
             }
         }
     }

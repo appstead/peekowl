@@ -13,7 +13,11 @@ import java.time.LocalTime
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-enum class Mode { SILENT, SIGNAL, PHOTO }
+enum class Mode {
+    SILENT, SIGNAL, PHOTO, SILENT_PHOTO;
+
+    val takesPhoto: Boolean get() = this == PHOTO || this == SILENT_PHOTO
+}
 
 class Settings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -72,6 +76,16 @@ class Settings(context: Context) {
     /** False outside the schedule, when unlocks are only recorded. */
     fun isScheduledNow(now: LocalTime = LocalTime.now()): Boolean =
         !scheduleEnabled || inWindow(now.hour * 60 + now.minute, scheduleFrom, scheduleTo)
+
+    /** Whether the apps opened after each unlock go into the log. */
+    var logApps: Boolean
+        get() = prefs.getBoolean("log_apps", false)
+        set(value) = prefs.edit { putBoolean("log_apps", value) }
+
+    /** Up to when the opened apps have been copied from the system's usage history. */
+    var appsLoggedUntil: Long
+        get() = prefs.getLong("apps_logged_until", 0)
+        set(value) = prefs.edit { putLong("apps_logged_until", value) }
 
     /** Whether a fingerprint may stand in for the PIN where nothing gets deleted or changed. */
     var fingerprint: Boolean

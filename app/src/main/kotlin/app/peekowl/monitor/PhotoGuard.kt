@@ -15,6 +15,7 @@ import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import app.peekowl.data.Settings
 import app.peekowl.ui.LockActivity
+import app.peekowl.ui.SilentPhotoActivity
 
 /**
  * Opens the PIN screen of photo mode and puts it back when someone leaves it.
@@ -27,6 +28,7 @@ object PhotoGuard {
     private const val RETURN_DELAY_MS = 700L
     private const val CALL_RECHECK_MS = 2_000L
     private const val EMERGENCY_GRACE_MS = 15_000L
+    private const val SILENT_TRIES = 3
 
     private val handler = Handler(Looper.getMainLooper())
     private var quietUntil = 0L
@@ -78,6 +80,29 @@ object PhotoGuard {
     /** The whole sequence with a "Cancel" button and nothing to get stuck in. */
     fun rehearse(context: Context) = show(context, System.currentTimeMillis(), rehearsal = true)
 
+    /** Only the photo, through an invisible screen. It would block touches during a call, so none is taken then. */
+    fun takeSilently(context: Context, at: Long, attempt: Int = 1, rehearsal: Boolean = false) {
+        if (!isReady(context) || isInCall(context)) return
+        context.startActivity(
+            Intent(context, SilentPhotoActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                .putExtra(SilentPhotoActivity.EXTRA_AT, at)
+                .putExtra(SilentPhotoActivity.EXTRA_ATTEMPT, attempt)
+                .putExtra(SilentPhotoActivity.EXTRA_REHEARSAL, rehearsal),
+        )
+    }
+
+    /** Someone went Home before the photo was taken; [attempt] is the one that failed. */
+    fun retrySilently(context: Context, at: Long, attempt: Int) {
+        if (attempt >= SILENT_TRIES) return
+        val app = context.applicationContext
+        handler.postDelayed({ if (isInUse(app)) takeSilently(app, at, attempt + 1) }, RETURN_DELAY_MS)
+    }
+
+    private fun isInUse(context: Context) =
+        context.getSystemService(PowerManager::class.java).isInteractive &&
+            !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
     /** The screen that can cancel a delayed alarm. It does not lock: leaving it changes nothing. */
     fun showCountdown(context: Context) {
         context.startActivity(
@@ -127,8 +152,7 @@ object PhotoGuard {
             override fun run() {
                 if (!Settings(app).locked) return
                 // With the screen off or the keyguard up, the next unlock locks again.
-                if (!app.getSystemService(PowerManager::class.java).isInteractive) return
-                if (app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+                if (!isInUse(app)) return
                 val inCall = isInCall(app)
                 val wait = quietUntil - SystemClock.elapsedRealtime()
                 when {

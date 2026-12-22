@@ -38,7 +38,10 @@ class MonitorService : Service() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_PRESENT) onUnlock()
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> onUnlock()
+                Intent.ACTION_SCREEN_OFF -> scope.launch { AppLog.sync(this@MonitorService) }
+            }
         }
     }
 
@@ -50,7 +53,7 @@ class MonitorService : Service() {
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
-            IntentFilter(Intent.ACTION_USER_PRESENT),
+            IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             ContextCompat.RECEIVER_EXPORTED,
         )
     }
@@ -68,7 +71,7 @@ class MonitorService : Service() {
         // A null intent is a restart after the system killed the process, and the PIN screen went with it.
         val lostLock = intent == null && settings.mode == Mode.PHOTO && settings.locked
         if (lostLock && PhotoGuard.canAskForPin(this)) PhotoGuard.lock(this, at = 0)
-        if (settings.mode != Mode.PHOTO || PhotoGuard.isReady(this)) Alerts.hide(this, Alerts.PHOTO_BROKEN)
+        if (!settings.mode.takesPhoto || PhotoGuard.isReady(this)) Alerts.hide(this, Alerts.PHOTO_BROKEN)
         // The quiet status text alone goes unseen for days, and the alarm stays silent all that time.
         if (restricted && settings.mode == Mode.SIGNAL) {
             Alerts.show(this, Alerts.MUTED, R.string.alert_muted)
@@ -102,7 +105,8 @@ class MonitorService : Service() {
         val text = when {
             settings.mode == Mode.SILENT -> R.string.notification_silent
             settings.mode == Mode.PHOTO && PhotoGuard.isReady(this) -> R.string.notification_photo
-            settings.mode == Mode.PHOTO -> R.string.notification_photo_missing
+            settings.mode == Mode.SILENT_PHOTO && PhotoGuard.isReady(this) -> R.string.notification_silent_photo
+            settings.mode.takesPhoto -> R.string.notification_photo_missing
             restricted -> R.string.notification_reopen
             else -> R.string.notification_signal
         }
