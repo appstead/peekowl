@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -55,18 +56,28 @@ fun dayLabel(date: LocalDate): String {
     }
 }
 
-/** One unlock: time, a second line chosen by the caller, and the mode it happened in. */
+/** One unlock: time, a second line chosen by the caller plus the number of opened [apps], and its mode. */
 @Composable
-fun LogRow(event: UnlockEvent, caption: String, modifier: Modifier = Modifier, onOpenPhoto: (Long) -> Unit) {
+fun LogRow(
+    event: UnlockEvent,
+    caption: String,
+    apps: Int,
+    modifier: Modifier = Modifier,
+    onOpenPhoto: (Long) -> Unit,
+) {
     val context = LocalContext.current
     val signal = event.mode == Mode.SIGNAL.name
-    val photoMode = event.mode == Mode.PHOTO.name
+    val photoMode = event.takesPhoto
     val file = Photos.file(context, event.at)
     val thumbnail = with(LocalDensity.current) { THUMBNAIL.roundToPx() }
     val photo = if (photoMode) rememberPhoto(file, minSidePx = thumbnail) else null
     val (label, textColor, chipColor) = when {
         signal -> Triple(R.string.mode_signal, OwlColors.CoralText, OwlColors.Coral.copy(alpha = 0.18f))
-        photoMode -> Triple(R.string.mode_photo, OwlColors.Cyan, OwlColors.Cyan.copy(alpha = 0.18f))
+        photoMode -> Triple(
+            if (event.mode == Mode.SILENT_PHOTO.name) R.string.mode_silent_photo else R.string.mode_photo,
+            OwlColors.Cyan,
+            OwlColors.Cyan.copy(alpha = 0.18f),
+        )
         else -> Triple(R.string.mode_silent, OwlColors.Muted, OwlColors.Raised)
     }
     Row(
@@ -74,7 +85,7 @@ fun LogRow(event: UnlockEvent, caption: String, modifier: Modifier = Modifier, o
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(OwlColors.Surface)
-            .clickable(enabled = photo != null) { onOpenPhoto(event.at) }
+            .clickable(enabled = photo != null || apps > 0) { onOpenPhoto(event.at) }
             .heightIn(min = 64.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -94,7 +105,9 @@ fun LogRow(event: UnlockEvent, caption: String, modifier: Modifier = Modifier, o
         }
         Column(Modifier.weight(1f)) {
             Text(timeOf(event.at), style = MaterialTheme.typography.titleMedium, fontSize = 16.sp)
-            Text(caption, style = MaterialTheme.typography.bodySmall, color = OwlColors.Muted)
+            val opened = if (apps > 0) pluralStringResource(R.plurals.apps, apps, apps) else null
+            val details = listOfNotNull(caption.ifEmpty { null }, opened).joinToString(" · ")
+            Text(details, style = MaterialTheme.typography.bodySmall, color = OwlColors.Muted)
         }
         Text(
             stringResource(label),

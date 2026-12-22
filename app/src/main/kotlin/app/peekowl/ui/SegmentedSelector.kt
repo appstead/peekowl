@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -45,6 +46,7 @@ fun <T> SegmentedSelector(options: List<T>, selected: T, label: @Composable (T) 
                     label(option),
                     style = MaterialTheme.typography.labelLarge,
                     fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
                     color = if (active) OwlColors.Surface else OwlColors.Muted,
                 )
             }

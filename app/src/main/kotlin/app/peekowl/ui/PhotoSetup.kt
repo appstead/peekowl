@@ -41,13 +41,15 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.peekowl.R
+import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 import app.peekowl.monitor.PhotoGuard
 import kotlinx.coroutines.launch
 
-/** Permissions of photo mode. Camera and overlay are required, the others are advice. */
+/** Permissions of the two photo modes. Camera and overlay are required, the others are advice. */
 @Composable
-fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: PaddingValues) {
+fun PhotoSetupScreen(mode: Mode, onBack: () -> Unit, onNext: () -> Unit, contentPadding: PaddingValues) {
+    val silent = mode == Mode.SILENT_PHOTO
     val context = LocalContext.current
     val activity = LocalActivity.current
     // Permissions change outside of Compose, so they are read again on every return.
@@ -104,16 +106,22 @@ fun PhotoSetupScreen(onBack: () -> Unit, onNext: () -> Unit, contentPadding: Pad
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TopBar(stringResource(R.string.setup_title), onBack)
-        Text(stringResource(R.string.setup_intro), color = OwlColors.Muted)
+        TopBar(stringResource(if (silent) R.string.setup_title_silent else R.string.setup_title), onBack)
+        Text(stringResource(if (silent) R.string.setup_intro_silent else R.string.setup_intro), color = OwlColors.Muted)
         PermissionCard(R.string.perm_camera, R.string.perm_camera_hint, state.camera) {
             askCamera.launch(Manifest.permission.CAMERA)
         }
-        PermissionCard(R.string.perm_overlay, R.string.perm_overlay_hint, state.overlay) {
+        PermissionCard(
+            R.string.perm_overlay,
+            if (silent) R.string.perm_overlay_hint_silent else R.string.perm_overlay_hint,
+            state.overlay,
+        ) {
             openSystemScreen(SystemSettings.ACTION_MANAGE_OVERLAY_PERMISSION)
         }
-        PermissionCard(R.string.perm_phone, R.string.perm_phone_hint, state.phone) {
-            askPhone.launch(Manifest.permission.READ_PHONE_STATE)
+        if (!silent) {
+            PermissionCard(R.string.perm_phone, R.string.perm_phone_hint, state.phone) {
+                askPhone.launch(Manifest.permission.READ_PHONE_STATE)
+            }
         }
         PermissionCard(R.string.perm_notifications, R.string.perm_notifications_hint, state.notifications) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

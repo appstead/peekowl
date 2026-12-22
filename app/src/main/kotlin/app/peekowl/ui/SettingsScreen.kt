@@ -279,7 +279,7 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun SettingCard(title: String, hint: String, control: @Composable () -> Unit) {
+fun SettingCard(title: String, hint: String, control: @Composable () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -135,4 +135,24 @@
     <string name="alert_stopped">Android закрив PeekOwl, тож захист вимкнено. Відкрийте його, щоб увімкнути захист знову.</string>
     <string name="alert_muted">Після перезапуску сигнал беззвучний. Відкрийте PeekOwl, щоб повернути звук.</string>
     <string name="log_caption_photo_deleted">Знімок видалено з PIN</string>
+    <string name="mode_silent_photo">Тихе фото</string>
+    <string name="mode_silent_photo_hint">Записує час і робить знімок, без екрана PIN</string>
+    <string name="notification_silent_photo">Режим тихого фото: знімок після розблокування</string>
+    <string name="setup_title_silent">Режим «Тихе фото»</string>
+    <string name="setup_intro_silent">Після кожного розблокування цей режим знімає фронтальною камерою того, хто тримає телефон, без превʼю, звуку й екрана PIN. Близько секунди телефон не реагує на дотики, а Android показує свій індикатор камери. Знімки зберігаються лише на цьому телефоні й відкриваються за PIN застосунку. Для цього сові потрібні дозволи нижче.</string>
+    <string name="perm_overlay_hint_silent">Щоб увімкнути камеру після розблокування</string>
+    <string name="app_log">Журнал застосунків</string>
+    <string name="app_log_hint">Які застосунки відкривали після кожного розблокування, у будь-якому режимі. Потрібен доступ до історії використання; журнал лишається на цьому телефоні.</string>
+    <string name="problem_usage">Немає доступу до історії використання: застосунки не записуються</string>
+    <string name="unlock_title">Розблокування</string>
+    <string name="opened_apps">Відкриті застосунки</string>
+    <plurals name="apps">
+        <item quantity="one">%1$d застосунок</item>
+        <item quantity="few">%1$d застосунки</item>
+        <item quantity="many">%1$d застосунків</item>
+        <item quantity="other">%1$d застосунку</item>
+    </plurals>
+    <string name="apps_open">Застосунки</string>
+    <string name="apps_unlock_at">Розблокування о %1$s</string>
+    <string name="apps_empty">Відкритих застосунків ще не записано. Увімкніть «Журнал застосунків» у налаштуваннях.</string>
 </resources>

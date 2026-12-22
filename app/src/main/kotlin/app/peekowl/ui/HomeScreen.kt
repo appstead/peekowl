@@ -1,10 +1,12 @@
 package app.peekowl.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as SystemSettings
+import android.util.Log
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +32,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +60,7 @@ import app.peekowl.R
 import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockEvent
+import app.peekowl.monitor.AppLog
 import app.peekowl.monitor.Health
 import app.peekowl.monitor.MonitorService
 import app.peekowl.monitor.PhotoGuard
@@ -70,11 +74,12 @@ private const val RECENT_COUNT = 3
 @Composable
 fun HomeScreen(
     events: List<UnlockEvent>,
+    appCounts: Map<Long, Int>,
     summary: Summary?,
     onDismissSummary: () -> Unit,
     onOpenJournal: () -> Unit,
     onOpenPhoto: (Long) -> Unit,
-    onSetUpPhoto: () -> Unit,
+    onSetUpPhoto: (Mode) -> Unit,
     onOpenSettings: () -> Unit,
     onSetPin: () -> Unit,
     contentPadding: PaddingValues,
@@ -86,6 +91,7 @@ fun HomeScreen(
 
     var enabled by remember { mutableStateOf(settings.enabled) }
     var mode by remember { mutableStateOf(settings.mode) }
+    var logApps by remember { mutableStateOf(settings.logApps) }
 
     fun setProtection(on: Boolean) {
         enabled = on
@@ -116,7 +122,7 @@ fun HomeScreen(
         revision++
         onPauseOrDispose { }
     }
-    val problems = remember(revision, enabled, mode) { if (enabled) Health.problems(context) else emptyList() }
+    val problems = remember(revision, enabled, mode, logApps) { if (enabled) Health.problems(context) else emptyList() }
 
     var pauseLeft by remember { mutableLongStateOf(PhotoGuard.ownerPauseLeft()) }
     LaunchedEffect(revision) {
@@ -135,6 +141,13 @@ fun HomeScreen(
         Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
     )
 
+    fun openUsageAccess() = try {
+        openSystemScreen(Intent(SystemSettings.ACTION_USAGE_ACCESS_SETTINGS))
+    } catch (error: ActivityNotFoundException) {
+        Log.w("PeekOwl", "No usage access settings", error)
+        openAppDetails()
+    }
+
     val activity = LocalActivity.current
     val askPhone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         revision++
@@ -150,7 +163,7 @@ fun HomeScreen(
                 Health.foundStopped = false
                 revision++
             }
-            Problem.CAMERA, Problem.OVERLAY -> onSetUpPhoto()
+            Problem.CAMERA, Problem.OVERLAY -> onSetUpPhoto(mode)
             Problem.PIN -> onSetPin()
             Problem.CALLS -> askPhone.launch(Manifest.permission.READ_PHONE_STATE)
             Problem.NOTIFICATIONS -> openSystemScreen(
@@ -158,6 +171,7 @@ fun HomeScreen(
                     .putExtra(SystemSettings.EXTRA_APP_PACKAGE, context.packageName),
             )
             Problem.BATTERY -> openAppDetails()
+            Problem.USAGE -> openUsageAccess()
         }
     }
 
@@ -221,8 +235,8 @@ fun HomeScreen(
             ModeSelector(
                 selected = mode,
                 onSelect = {
-                    if (it == Mode.PHOTO && !PhotoGuard.isReady(context)) {
-                        onSetUpPhoto()
+                    if (it.takesPhoto && !PhotoGuard.isReady(context)) {
+                        onSetUpPhoto(it)
                     } else {
                         settings.mode = it
                         mode = it
@@ -238,6 +252,7 @@ fun HomeScreen(
                         Mode.SILENT -> R.string.mode_silent_hint
                         Mode.SIGNAL -> R.string.mode_signal_hint
                         Mode.PHOTO -> R.string.mode_photo_hint
+                        Mode.SILENT_PHOTO -> R.string.mode_silent_photo_hint
                     },
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -249,21 +264,35 @@ fun HomeScreen(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val photoMode = mode == Mode.PHOTO
+                val photoMode = mode.takesPhoto
                 OutlineAction(
                     stringResource(if (photoMode) R.string.test_camera else R.string.test_signal),
                     Modifier.weight(1.7f),
                 ) {
                     when {
                         !photoMode -> siren.play(context.applicationContext, settings.sirenSound, durationMs = 3_000)
-                        PhotoGuard.isReady(context) -> {
+                        !PhotoGuard.isReady(context) -> onSetUpPhoto(mode) // a permission was taken back
+                        mode == Mode.SILENT_PHOTO ->
+                            PhotoGuard.takeSilently(context, System.currentTimeMillis(), rehearsal = true)
+                        else -> {
                             AppLock.expectReturn()
                             PhotoGuard.rehearse(context)
                         }
-                        else -> onSetUpPhoto() // a permission was taken back
                     }
                 }
                 OutlineAction(stringResource(R.string.battery_settings), Modifier.weight(1f)) { openAppDetails() }
+            }
+        }
+        item {
+            SettingCard(title = stringResource(R.string.app_log), hint = stringResource(R.string.app_log_hint)) {
+                Switch(
+                    checked = logApps,
+                    onCheckedChange = { on ->
+                        logApps = on
+                        AppLog.setEnabled(context, on)
+                        if (on && !AppLog.hasAccess(context)) openUsageAccess()
+                    },
+                )
             }
         }
         item {
@@ -290,7 +319,12 @@ fun HomeScreen(
             }
         }
         items(events.take(RECENT_COUNT), key = { it.id }) { event ->
-            LogRow(event, caption = dayLabel(dateOf(event.at)), onOpenPhoto = onOpenPhoto)
+            LogRow(
+                event,
+                caption = dayLabel(dateOf(event.at)),
+                apps = appCounts[event.at] ?: 0,
+                onOpenPhoto = onOpenPhoto,
+            )
         }
     }
 }
@@ -358,6 +392,7 @@ private fun ModeSelector(selected: Mode, onSelect: (Mode) -> Unit) {
                     Mode.SILENT -> R.string.mode_silent
                     Mode.SIGNAL -> R.string.mode_signal
                     Mode.PHOTO -> R.string.mode_photo
+                    Mode.SILENT_PHOTO -> R.string.mode_silent_photo
                 },
             )
         },
@@ -413,6 +448,7 @@ private fun HealthCard(problems: List<Problem>, onFix: (Problem) -> Unit) {
                             Problem.CALLS -> R.string.problem_calls
                             Problem.NOTIFICATIONS -> R.string.problem_notifications
                             Problem.BATTERY -> R.string.problem_battery
+                            Problem.USAGE -> R.string.problem_usage
                         },
                     ),
                     modifier = Modifier.weight(1f),

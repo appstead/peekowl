@@ -1,14 +1,15 @@
 # PeekOwl privacy policy
 
-Last updated: 2026-12-09.
+Last updated: 2026-12-22.
 
 ## What the app does
 
 PeekOwl reacts when the phone it is installed on is unlocked. Depending on the mode the owner chooses it
 records the time of the unlock, sounds an alarm, or takes a photo with the front camera of whoever unlocked
-the phone and asks for the app's own PIN.
+the phone, with or without asking for the app's own PIN. If the owner turns on the log of opened apps, it also
+records which apps were opened after each unlock.
 
-Photo mode takes the picture without a preview or a sound. The app explains this on the setup screen before
+Both photo modes take the picture without a preview or a sound. The app explains this on the setup screen before
 it asks for any permission, and shows a notification while protection is on. PeekOwl is meant for a phone
 you own; do not use it to watch another person's phone.
 
@@ -17,6 +18,7 @@ you own; do not use it to watch another person's phone.
 | Data | Where | Kept |
 |------|-------|------|
 | Time and mode of each unlock | App-private database on the phone | Until the owner clears the log |
+| Name and opening time of the apps opened after each unlock (off by default); never what happens inside them | App-private database on the phone | Until the owner clears the log |
 | Front-camera photos | App-private storage on the phone | Until the owner deletes them with the app PIN, or until they are among the oldest once all photos exceed 500 MB |
 | Settings and a salted PBKDF2 hash of the PIN | App-private preferences on the phone | Until the app is removed |
 
@@ -33,8 +35,9 @@ policy applies.
 
 | Permission | Why |
 |------------|-----|
-| Camera | Photo mode: the photo after an unlock |
-| Display over other apps | Opening the PIN screen right after an unlock |
+| Camera | Photo modes: the photo after an unlock |
+| Display over other apps | Opening the PIN screen, or starting the camera, right after an unlock |
+| Usage access (optional) | The log of opened apps |
 | Notifications | The status of protection and warnings when it cannot work |
 | Phone state (optional) | Not covering a call that rings without sound |
 | Biometrics (optional) | A fingerprint instead of the PIN to open the app |

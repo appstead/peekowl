@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -13,6 +14,23 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Optional: sees calls that ring without sound, so the PIN screen does not cover them. -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <!-- Optional: the log of opened apps. Granted by the owner in system settings. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Names of the apps in that log, and which of them is the home screen. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
 
     <uses-feature
         android:name="android.hardware.camera.any"
@@ -46,6 +64,16 @@
             android:launchMode="singleInstance"
             android:resizeableActivity="false"
             android:taskAffinity="" />
+
+        <!-- Turning the phone must not restart it in the middle of the photo. -->
+        <activity
+            android:name=".ui.SilentPhotoActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PeekOwl.Invisible" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

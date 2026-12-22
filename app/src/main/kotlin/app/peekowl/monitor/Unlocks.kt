@@ -2,7 +2,6 @@ package app.peekowl.monitor
 
 import android.content.Context
 import app.peekowl.R
-import app.peekowl.data.Mode
 import app.peekowl.data.Settings
 import app.peekowl.data.UnlockEvent
 import app.peekowl.ui.AppLock
@@ -24,8 +23,9 @@ object Unlocks {
         )
         if (reaction.alarm) soundAlarm(context, settings)
         if (reaction.lock) PhotoGuard.lock(context, now)
+        if (reaction.silentPhoto) PhotoGuard.takeSilently(context, now)
         // A permission taken back must not leave photo mode broken without the owner knowing.
-        if (settings.mode == Mode.PHOTO && !PhotoGuard.isReady(context)) {
+        if (settings.mode.takesPhoto && !PhotoGuard.isReady(context)) {
             Alerts.show(context, Alerts.PHOTO_BROKEN, R.string.alert_photo_broken)
         }
         return UnlockEvent(at = now, mode = reaction.recorded.name)

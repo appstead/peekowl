@@ -27,8 +27,10 @@ import app.peekowl.data.UnlockEvent
 @Composable
 fun JournalScreen(
     events: List<UnlockEvent>,
+    appCounts: Map<Long, Int>,
     onBack: () -> Unit,
     onClear: () -> Unit,
+    onOpenApps: () -> Unit,
     onOpenPhoto: (Long) -> Unit,
     contentPadding: PaddingValues,
 ) {
@@ -42,6 +44,9 @@ fun JournalScreen(
     ) {
         item {
             TopBar(stringResource(R.string.log_title), onBack) {
+                if (appCounts.isNotEmpty()) {
+                    TextButton(onClick = onOpenApps) { Text(stringResource(R.string.apps_open)) }
+                }
                 TextButton(onClick = onClear, enabled = events.isNotEmpty()) {
                     Text(stringResource(R.string.log_clear))
                 }
@@ -71,13 +76,18 @@ fun JournalScreen(
             items(ofDay, key = { it.id }) { event ->
                 val caption = when {
                     event.mode == Mode.SIGNAL.name -> R.string.log_caption_signal
-                    event.mode != Mode.PHOTO.name -> R.string.log_caption_silent
+                    !event.takesPhoto -> R.string.log_caption_silent
                     withPhoto == null -> null
                     event.at in withPhoto.orEmpty() -> R.string.log_caption_photo
                     event.photoDeleted -> R.string.log_caption_photo_deleted
                     else -> R.string.log_caption_no_photo
                 }
-                LogRow(event, caption = caption?.let { stringResource(it) }.orEmpty(), onOpenPhoto = onOpenPhoto)
+                LogRow(
+                    event,
+                    caption = caption?.let { stringResource(it) }.orEmpty(),
+                    apps = appCounts[event.at] ?: 0,
+                    onOpenPhoto = onOpenPhoto,
+                )
             }
         }
     }

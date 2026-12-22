@@ -134,4 +134,22 @@
     <string name="alert_stopped">Android closed PeekOwl, so protection is off. Open it to turn protection back on.</string>
     <string name="alert_muted">After a restart the alarm is silent. Open PeekOwl to bring the sound back.</string>
     <string name="log_caption_photo_deleted">Photo deleted with the PIN</string>
+    <string name="mode_silent_photo">Silent photo</string>
+    <string name="mode_silent_photo_hint">Records the time and takes a photo, without a PIN screen</string>
+    <string name="notification_silent_photo">Silent photo mode: photo after unlock</string>
+    <string name="setup_title_silent">Silent photo mode</string>
+    <string name="setup_intro_silent">After every unlock, this mode takes a picture of whoever holds the phone with the front camera, without a preview, a sound or a PIN screen. For a second or so the phone does not react to touches, and Android shows its camera indicator. Photos stay only on this phone and open with the app PIN. For this the owl needs the permissions below.</string>
+    <string name="perm_overlay_hint_silent">To start the camera after an unlock</string>
+    <string name="app_log">Log of opened apps</string>
+    <string name="app_log_hint">Which apps were opened after each unlock, in any mode. Needs usage access; the log stays on this phone.</string>
+    <string name="problem_usage">No usage access: opened apps are not logged</string>
+    <string name="unlock_title">Unlock</string>
+    <string name="opened_apps">Opened apps</string>
+    <plurals name="apps">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <string name="apps_open">Apps</string>
+    <string name="apps_unlock_at">Unlock at %1$s</string>
+    <string name="apps_empty">No opened apps recorded yet. Turn on \u201cLog of opened apps\u201d in settings.</string>
 </resources>

@@ -57,7 +57,8 @@ an action by the user to an app the user picks, not collection by the developer.
 
 ## Prominent disclosure
 
-Shown on the photo mode setup screen before any permission is asked (`setup_intro`): the app photographs
+Shown on the setup screen of each photo mode before any permission is asked (`setup_intro`,
+`setup_intro_silent`): the app photographs
 whoever unlocks the phone, without a preview or sound, and keeps the photos only on the phone.
 
 ## Permission declarations
@@ -66,15 +67,21 @@ whoever unlocks the phone, without a preview or sound, and keeps the photos only
   to a running, registered receiver; no other foreground service type covers listening for unlocks.
   The ongoing notification shows that protection is on. Play may ask for a short video: enable photo mode,
   lock and unlock the phone, show the notification and the PIN screen.
-- **Display over other apps.** Used only to open the PIN screen from the background right after an unlock;
+- **Display over other apps.** Used only to open the PIN screen, or the invisible camera screen of silent
+  photo mode, from the background right after an unlock;
   the app draws no overlay windows.
-- **Camera.** Photo mode only, from a visible full-screen activity, with the owner's disclosure above.
+- **Camera.** Photo modes only, with the owner's disclosure above. Photo mode uses a visible full-screen
+  activity; silent photo mode a transparent one that closes after the photo.
+- **Usage access** (`PACKAGE_USAGE_STATS`). Optional, for the log of opened apps; off until the owner turns it
+  on. Names and times only, kept on the phone. Check the current Play declaration for it before release.
 - **Phone state.** Optional; only `TelecomManager.isInCall`, so the PIN screen never covers a call.
 
 ## Policy risks to answer in review
 
 - Anti-theft "intruder photo" apps are allowed when the device owner installs and configures them and the
   behaviour is disclosed; PeekOwl is set up by the owner and shows a persistent notification.
+- Silent photo mode and the log of opened apps look more like monitoring than photo mode does, and raise the
+  risk of a rejection. The store texts do not mention them yet.
 - The app must not be marketed for monitoring another person's phone; the listing says so.
 - Play may still reject an app that photographs people without their knowledge, even with the disclosure.
   Keep the listing wording about the owner's own phone and theft protection.
